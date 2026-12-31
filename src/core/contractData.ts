@@ -144,7 +144,7 @@ export function contractProblem(v: unknown, it: string): string | null {
   const may: readonly ContractDirection[] = v.kind === "openapi" ? ["response", "request"] : CONTRACT_DIRECTIONS;
   if (none(v.direction)) {
     if (v.kind === "jsonschema") return `${it} does not say what it describes: ${listed(may)}.`;
-  } else if (!isDirection(v.direction) || !may.includes(v.direction)) return `${it} does not say what it describes in a way dp can read: ${listed(may)}.`;
+  } else if (!isDirection(v.direction) || !may.includes(v.direction)) return `${it} does not say what it describes in a way dP can read: ${listed(may)}.`;
   return null;
 }
 
@@ -359,7 +359,7 @@ export function markProblems(raw: string | null | undefined): string[] {
       if (seen.has(key)) out.push(`${n} is of something that another one is of too.`);
       seen.add(key);
     }
-    if (typeof v.hash !== "string" || !MARK_HASH.test(v.hash)) out.push(`${n} has no fingerprint dp can read.`);
+    if (typeof v.hash !== "string" || !MARK_HASH.test(v.hash)) out.push(`${n} has no fingerprint dP can read.`);
     if (v.fields !== undefined) {
       const fields = readFields(v.fields);
       if (!fields) out.push(`${n} has fields that are not text by part and path.`);

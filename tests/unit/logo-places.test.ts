@@ -108,7 +108,7 @@ describe("the drawings in an export", () => {
     expect(drawingsOf(new Set())).toEqual({});
   });
 
-  it("are in both forms, and none of what dp only suggests to somebody who types", async () => {
+  it("are in both forms, and none of what dP only suggests to somebody who types", async () => {
     const { root } = project();
     const folder = await runExport(root);
     const logos = held(folder.files)!;

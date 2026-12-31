@@ -81,7 +81,7 @@ describe("the store", () => {
     expect(p).toHaveLength(1);
     expect(p[0]).toMatchObject({ file: "architecture/reference/broken.md" });
     expect(p[0]!.reason).toMatch(/not a kind/);
-    expect(() => store.update("broken", { title: "Fixed" })).toThrow(/architecture\/reference\/broken\.md could not be read, so dp will not write over it/);
+    expect(() => store.update("broken", { title: "Fixed" })).toThrow(/architecture\/reference\/broken\.md could not be read, so dP will not write over it/);
     expect(() => store.add({ title: "Broken" })).toThrow(/could not be read/);
     expect(() => store.remove("broken")).toThrow(/could not be read/);
     expect(fs.readFileSync(path.join(dir, "broken.md"), "utf-8")).toContain("nonsense");

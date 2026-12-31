@@ -13,9 +13,9 @@ import { gitCommit, smallProject } from "./exportFixture.js";
 import { detailOf, fetched, here, LOCAL, made, served } from "./exportPageFixture.js";
 import { Client, client, ok, tmpDir } from "./helpers.js";
 
-const FROM_HERE = "The app makes an export only in a browser on the computer that runs dp, while dp serve answers that computer alone. There, `dp export html` makes one too.";
+const FROM_HERE = "The app makes an export only in a browser on the computer that runs dP, while dp serve answers that computer alone. There, `dp export html` makes one too.";
 const HEADER = "Making an export needs the header X-DP-Local: 1, which a page on another site cannot send.";
-const HUB = "In a hub the app makes no export. On the computer that runs dp, `dp export html` makes one of this project.";
+const HUB = "In a hub the app makes no export. On the computer that runs dP, `dp export html` makes one of this project.";
 
 const exportHere = async (c: Client): Promise<unknown> => (await ok(c.get("/api/state"))).can.exportHere;
 
@@ -35,7 +35,7 @@ const LOOKS: RoleDef = { id: "looks", name: "Looks", permissions: ["open"], defa
 /** May do much, but does not see everything. */
 const PART: RoleDef = { ...presetRoles()[0]!, id: "part", name: "Part", cannotSee: ["Access: Secret"] };
 
-describe("an export in the app is for a person at the computer that runs dp", () => {
+describe("an export in the app is for a person at the computer that runs dP", () => {
   it("not for a request from another address, through a proxy, with another host name or without the header; the page still waits after them", async () => {
     const { dir } = await smallProject();
     const app = client(dir, { localAdmin: true, allowedHosts: null });

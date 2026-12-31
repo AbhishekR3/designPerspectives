@@ -230,7 +230,7 @@ describe("the CLI and the command backend: nothing runs without --yes-send", () 
   }, 60_000);
 });
 
-describe("the command backend never outlives dp (code review)", () => {
+describe("the command backend never outlives dP (code review)", () => {
   const waitFor = async (f: () => boolean, ms = 10_000) => {
     for (let t = 0; t < ms && !f(); t += 50) await new Promise((r) => setTimeout(r, 50));
     return f();

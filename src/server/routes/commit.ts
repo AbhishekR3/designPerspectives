@@ -38,7 +38,7 @@ import { HttpError, needStr, objBody, type Ctx } from "../routeContext.js";
 
 /** The header the accept request must carry with the value "1": a page on another site cannot send it (as X-DP-Open, openLocal.ts). */
 export const LOCAL_HEADER = "X-DP-Local";
-const NOT_HERE = "The programs of a repository are accepted in a browser on the computer that runs dp, while dp serve answers that computer alone, or there with `dp commit --accept-programs`.";
+const NOT_HERE = "The programs of a repository are accepted in a browser on the computer that runs dP, while dp serve answers that computer alone, or there with `dp commit --accept-programs`.";
 
 /** A title longer than this is no title. The message cuts it to one line of 72 characters. */
 const TITLE_MAX = 500;
@@ -46,7 +46,7 @@ const TITLE_MAX = 500;
 /** What a person who does not see the whole project is told of a commit that is not made, before an apply and after it. */
 const NO_COMMIT_AHEAD = "the project cannot be committed now. Someone who can see the whole project can find out why.";
 const NO_COMMIT = "Someone who can see the whole project can find out why.";
-const COMMIT_UNCLEAR = "dp cannot tell whether it is committed. Someone who can see the whole project can find out.";
+const COMMIT_UNCLEAR = "dP cannot tell whether it is committed. Someone who can see the whole project can find out.";
 
 const GIT_VERSION = refuse("git-version", "You are looking at a version from git. Go back to the main model, then commit.");
 
@@ -105,7 +105,7 @@ export function commitAhead(ctx: Ctx, c: Context, writesCode: boolean): ApplyPre
 export function noCodeDuringGit(ctx: Ctx, by: "apply" | StepWay): void {
   if ([ctx.project.root, ctx.project.codeRoot].some((dir) => dir !== null && gitRunsIn(repositoryOf(dir)))) {
     const [what, not] = by === "apply" ? ["draft", "applied"] : [by, "changed"];
-    throw new HttpError(409, `dp is running git in this repository at the moment, and this ${what} writes code files that a hook may be using. Nothing was ${not}. Try again when that has ended.`);
+    throw new HttpError(409, `dP is running git in this repository at the moment, and this ${what} writes code files that a hook may be using. Nothing was ${not}. Try again when that has ended.`);
   }
 }
 
@@ -137,7 +137,7 @@ export async function commitApplied(ctx: Ctx, c: Context, { draft, files }: Appl
     return mayCommit(ctx, c) ? answer : withoutNames(answer);
   } catch (e) {
     logError("The commit after an apply failed; the apply itself is done:", e);
-    return { ok: false, code: "failed", reason: "dp could not commit. Its log says why." };
+    return { ok: false, code: "failed", reason: "dP could not commit. Its log says why." };
   }
 }
 

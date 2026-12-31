@@ -76,7 +76,7 @@ export function forgetOnApply(root: string): void {
 /** Switch it, on this computer. Fields dp does not know stay. A ModelError when the file there cannot be used, or the record to switch it on. */
 export function setCommitsOnApply(root: string, on: boolean): void {
   const was = read(root);
-  if (was === null) throw new ModelError(`dp cannot use ${COMMIT_SETTING_REL}: it is damaged, or a link. Until that is repaired dp commits nothing by itself. Remove the file, then set it again.`);
+  if (was === null) throw new ModelError(`dP cannot use ${COMMIT_SETTING_REL}: it is damaged, or a link. Until that is repaired dP commits nothing by itself. Remove the file, then set it again.`);
   if (on) readAccepted(RECORD, recordFile(RECORD)); // refused before anything is written
   const dir = path.join(root, USERS_DIR);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });

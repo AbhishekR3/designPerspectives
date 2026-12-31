@@ -167,7 +167,7 @@ describe("how long they are kept", () => {
     expect(RUNS_KEPT).toBe(5);
   });
 
-  it("thirty days, once dp clears up; a run that went on lately stays", () => {
+  it("thirty days, once dP clears up; a run that went on lately stays", () => {
     const p = place();
     p.agent();
     p.person();
@@ -209,7 +209,7 @@ describe("how long they are kept", () => {
     p.drafts.apply(p.id);
     const u = p.main.step("undo")!.report;
     expect(fs.existsSync(p.folder)).toBe(true);
-    expect(JSON.stringify(u)).toContain("What a coding agent changed in the draft can no longer be taken out change by change or put back: dp's copies for that went with the apply.");
+    expect(JSON.stringify(u)).toContain("What a coding agent changed in the draft can no longer be taken out change by change or put back: dP's copies for that went with the apply.");
     expect(p.names()).toEqual([]);
     // A draft that no agent changed: nothing to say.
     const q = place();
@@ -247,7 +247,7 @@ describe("links, damage and stopped processes", () => {
     const [there, here] = [filesOf(p.dir), JSON.stringify(everything(outside))];
     expect(p.runs()).toEqual([]);
     expect(() => p.agent()).toThrow(
-      "dp keeps a copy of a draft before an agent changes it, so that a person can put it back, and that did not work: .dp/trash/drafts must hold plain folders only, not a link or a file. Nothing was changed.",
+      "dP keeps a copy of a draft before an agent changes it, so that a person can put it back, and that did not work: .dp/trash/drafts must hold plain folders only, not a link or a file. Nothing was changed.",
     );
     expect(filesOf(p.dir)).toEqual(there);
     p.person(); // a person goes on
@@ -286,7 +286,7 @@ describe("links, damage and stopped processes", () => {
     ]);
   });
 
-  it("a run that is a link or a file is none, and names that dp does not give are left alone", () => {
+  it("a run that is a link or a file is none, and names that dP does not give are left alone", () => {
     const p = place();
     p.agent();
     p.person();
@@ -354,7 +354,7 @@ describe("links, damage and stopped processes", () => {
     const before = filesOf(p.dir);
     fs.chmodSync(p.copies, 0o500);
     try {
-      expect(() => p.agent()).toThrow(/^dp keeps a copy of a draft before an agent changes it, .+: dp cannot write \.dp\/trash\/drafts \(EACCES\)\. Nothing was changed\.$/);
+      expect(() => p.agent()).toThrow(/^dP keeps a copy of a draft before an agent changes it, .+: dP cannot write \.dp\/trash\/drafts \(EACCES\)\. Nothing was changed\.$/);
     } finally {
       fs.chmodSync(p.copies, 0o700);
     }

@@ -19,13 +19,13 @@ function conflict(file: string): string {
   return good;
 }
 const RIGHT = "Put this right in a text editor or with git first.";
-const CONFLICTS = `dp cannot read architecture/workspace.json: it has git conflicts, the first at line 3 (a line that starts with <<<<<<<). ${RIGHT}`;
+const CONFLICTS = `dP cannot read architecture/workspace.json: it has git conflicts, the first at line 3 (a line that starts with <<<<<<<). ${RIGHT}`;
 const answer = async (c: Client, url: string) => {
   const r = await c.get(url);
   return [r.status, r.json().detail];
 };
 
-describe("a model file with git conflicts while dp serves it", () => {
+describe("a model file with git conflicts while dP serves it", () => {
   it("is named with the line, sign-in off; repaired, the page works again without a restart", async () => {
     const dir = demoDir();
     const c = client(dir);
@@ -42,7 +42,7 @@ describe("a model file with git conflicts while dp serves it", () => {
 
   /** The file is JSON, and what dp says of it names an object. */
   const wrongShape = (file: string): void => fs.writeFileSync(file, JSON.stringify({ name: "x", model: { softwareSystems: [{ id: "vault", name: "V", containers: [{ id: "keys" }] }] }, views: {} }));
-  const NAMED = `dp cannot read architecture/workspace.json: Software system "vault": "name" must be text. ${RIGHT}`;
+  const NAMED = `dP cannot read architecture/workspace.json: Software system "vault": "name" must be text. ${RIGHT}`;
 
   it.each([
     ["git conflicts", conflict, CONFLICTS],
@@ -93,19 +93,19 @@ describe("a model file with git conflicts while dp serves it", () => {
     const { id } = await ok(c.post("/api/drafts", { title: "Plan" }));
     const draft = fileOf(dir, `drafts/${id}/workspace.json`);
     fs.writeFileSync(draft, "{");
-    expect((await answer(c.at(`draft:${id}`), "/api/state"))[1]).toBe(`dp cannot read architecture/drafts/${id}/workspace.json: it is not valid JSON (line 1, column 2). ${RIGHT}`);
+    expect((await answer(c.at(`draft:${id}`), "/api/state"))[1]).toBe(`dP cannot read architecture/drafts/${id}/workspace.json: it is not valid JSON (line 1, column 2). ${RIGHT}`);
     await ok(c.get("/api/me"));
     conflict(fileOf(dir, "designperspectives.json"));
-    expect((await answer(c, "/api/state"))[1]).toMatch(/^dp cannot read architecture\/designperspectives\.json: it has git conflicts, the first at line 3 /);
+    expect((await answer(c, "/api/state"))[1]).toMatch(/^dP cannot read architecture\/designperspectives\.json: it has git conflicts, the first at line 3 /);
   });
 
   it.each([
     ["a folder in its place", (file: string) => (fs.rmSync(file), fs.mkdirSync(file)), "it does not open (EISDIR)."],
-    ...(process.getuid?.() === 0 ? [] : [["one that dp may not open", (file: string) => fs.chmodSync(file, 0o000), "the person dp runs as may not open it."] as const]),
+    ...(process.getuid?.() === 0 ? [] : [["one that dP may not open", (file: string) => fs.chmodSync(file, 0o000), "the person dP runs as may not open it."] as const]),
   ] as const)("%s is named too", (_, spoil, said) => {
     const dir = demoDir();
     spoil(fileOf(dir));
-    expect(() => client(dir)).toThrow(new Error(`dp cannot read architecture/workspace.json: ${said}`));
+    expect(() => client(dir)).toThrow(new Error(`dP cannot read architecture/workspace.json: ${said}`));
   });
 
   it("dp commit and dp serve say it before anything else", () => {
@@ -135,7 +135,7 @@ describe("where a text stops being JSON", () => {
     expect(parseJson('\uFEFF{"a": 1}')).toEqual({ a: 1 });
   });
 
-  it("a text nested deeper than dp can follow is not valid JSON, without a line", () => {
+  it("a text nested deeper than dP can follow is not valid JSON, without a line", () => {
     expect(() => parseJson("[".repeat(1_000_000))).toThrow(new Error("it is not valid JSON."));
   });
 });

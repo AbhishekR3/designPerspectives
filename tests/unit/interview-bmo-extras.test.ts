@@ -90,7 +90,7 @@ describe("the card", () => {
     expect(w.card(courier.id).why).toMatch(/not sure/);
   });
 
-  it("dp's own cards, lists, groups and pages keep their bytes, in every section", () => {
+  it("dP's own cards, lists, groups and pages keep their bytes, in every section", () => {
     const w = inC3();
     const plain = w.plan();
     const container = "c3:shop-api";
@@ -281,7 +281,7 @@ describe("no, and I don't know", () => {
     expect(w.importFile(w.build("c1").draftId).objects.map((o) => o.name)).not.toContain("Warehouse");
   });
 
-  it("“I don't know” becomes a question on the checklist, in dp's words", () => {
+  it("“I don't know” becomes a question on the checklist, in dP's words", () => {
     const w = start();
     w.found = { c1: [warehouse, out] };
     w.say(out.id, "dont-know").say(warehouse.id, "dont-know");
@@ -362,7 +362,7 @@ describe("the ends of a line (S4)", () => {
     expect(w.lines().filter((l) => l.includes("Another one"))).toEqual([]);
   });
 
-  it("goes in when the thing it ends at is on main, by dp's own card, by hand or by an earlier draft", () => {
+  it("goes in when the thing it ends at is on main, by dP's own card, by hand or by an earlier draft", () => {
     const w = inC2();
     const c2 = (from: `card:${string}` | `el:${string}`, to: `card:${string}` | `el:${string}`, label: string) => between("c2", from, to, label);
     const lines = [c2("card:c2:shop-web", "card:c2:shop-api", "Reads the prices from"), c2("card:c2:shop-api", "el:sentry", "Reports slow calls to")];

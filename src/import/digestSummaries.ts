@@ -119,22 +119,22 @@ export function readAccepted(dir: string, id: string): AcceptedSummary | null {
 }
 
 /** What is there under the name of a part's accepted summary: the summary, nothing, or something that is not in the form that dp writes. */
-export function acceptedIn(dir: string, id: string): AcceptedSummary | "none" | "not dp's" {
+export function acceptedIn(dir: string, id: string): AcceptedSummary | "none" | "not dP's" {
   let bytes: ReturnType<typeof readPlain>;
   try {
     bytes = readPlain(fileOf(dir, id), FILE_MAX_BYTES);
   } catch {
-    return "not dp's";
+    return "not dP's";
   }
   if (bytes === null) return "none";
-  if (!Buffer.isBuffer(bytes)) return "not dp's";
+  if (!Buffer.isBuffer(bytes)) return "not dP's";
   const file = bytes.toString("utf-8");
   const lines = file.split("\n");
   const after = (n: number, start: string): string => (lines[n]?.startsWith(start) ? lines[n].slice(start.length) : "");
   const [by, at, fingerprint, text] = [after(2, "- Accepted by: "), after(3, "- Accepted on: "), after(4, "- Made from the digest: "), lines[7] ?? ""];
-  if ((by !== NOBODY && cleanName(by) !== by) || !/^\d{4}-\d{2}-\d{2}$/.test(at) || !FINGERPRINT.test(fingerprint) || !isPlain(text)) return "not dp's";
+  if ((by !== NOBODY && cleanName(by) !== by) || !/^\d{4}-\d{2}-\d{2}$/.test(at) || !FINGERPRINT.test(fingerprint) || !isPlain(text)) return "not dP's";
   // Written again from what was read, with the mark: whatever else the file holds makes it another one.
-  if (acceptedText(id, { text, by: by === NOBODY ? null : by, at, fingerprint }) !== file) return "not dp's";
+  if (acceptedText(id, { text, by: by === NOBODY ? null : by, at, fingerprint }) !== file) return "not dP's";
   return { text, by: by === NOBODY ? null : by, at, fingerprint };
 }
 
@@ -172,7 +172,7 @@ export function removeAccepted(dir: string, id: string): void {
 const LEVELS = [".dp", "digests", "proposed"];
 /** `.dp/digests/` and what is below it is for this account only. */
 const OWN = 1;
-const KEY_WORDS: KeyWords = { not: "dp keeps no summary that BMO writes", gone: "the summaries that nobody accepted yet are then gone" };
+const KEY_WORDS: KeyWords = { not: "dP keeps no summary that BMO writes", gone: "the summaries that nobody accepted yet are then gone" };
 /** The part is in it: a proposal put under the name of another part is none of that one. */
 const purpose = (root: string, id: string): string => ["dp-digest-summary", "1", realLoose(root), id].join("\u0000");
 const proposalFile = (dir: string, id: string): string => path.join(dir, `${stemOf(id)}.json`);

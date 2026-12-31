@@ -73,7 +73,7 @@ describe("the words of the command", () => {
   it("say of the attached files whether they are in the export, and what leaving the paths out does not change", async () => {
     const { dir, c, ids } = await filesProject();
     const IN =
-      "The files are in the export as they are. dp cannot look inside images, PDF files and Office files: open those yourself before you pass the export on. A photo can carry where and when it was taken. Keep only the file names of paths on someone's computer with --without local-paths; it does not change what is inside a file.";
+      "The files are in the export as they are. dP cannot look inside images, PDF files and Office files: open those yourself before you pass the export on. A photo can carry where and when it was taken. Keep only the file names of paths on someone's computer with --without local-paths; it does not change what is inside a file.";
     expect((await notes(dir))["Attached files"]).toBe(LISTED);
     const added = { with: ["attachments"] };
     expect(await notes(dir, added)).toEqual({ ...EACH, "Attached files": IN });

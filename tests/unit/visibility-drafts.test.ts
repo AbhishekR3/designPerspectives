@@ -158,7 +158,7 @@ describe("which commits touch a part that a person cannot see (commitForRole)", 
     expect(partial(bank)).toBe(true);
   });
 
-  it("by what is beside the model: a draft, a comment, a checklist item, the lists of the roles, and what dp cannot judge", async () => {
+  it("by what is beside the model: a draft, a comment, a checklist item, the lists of the roles, and what dP cannot judge", async () => {
     const { root, commit, partial } = place();
     const c = client(root);
     const after = async (subject: string, work: () => Promise<unknown>): Promise<boolean> => {
@@ -546,7 +546,7 @@ describe("applying a draft", () => {
     expect(fs.existsSync(path.join(dir, "architecture/comments", `${hidden}.json`))).toBe(true);
   });
 
-  it("what other parts of dp say about an apply is told to those who see everything", () => {
+  it("what other parts of dP say about an apply is told to those who see everything", () => {
     for (const rule of [null, SECRET]) {
       const main = shop();
       const drafts = new Drafts(main);

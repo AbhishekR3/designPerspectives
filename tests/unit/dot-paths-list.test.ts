@@ -162,12 +162,12 @@ describe("a folder written as a file", () => {
 });
 
 describe("what counts on this computer", () => {
-  it("a list dp did not save here is ignored, and says so; saving it here makes it count; a change by hand undoes that at once", async () => {
+  it("a list dP did not save here is ignored, and says so; saving it here makes it count; a change by hand undoes that at once", async () => {
     const dir = project();
     const c = client(dir);
     put(dir, ".dp/dot-paths.json", listText([".circleci/"]));
     expect(await state(c)).toEqual({ ...DEFAULT, added: [".circleci/"], accepted: false, problem: DOTS_NOT_SET_HERE });
-    expect(DOTS_NOT_SET_HERE).toBe("The added dot paths in .dp/dot-paths.json were not set on this computer for this code folder, so dp ignores them. Save the list here to use them.");
+    expect(DOTS_NOT_SET_HERE).toBe("The added dot paths in .dp/dot-paths.json were not set on this computer for this code folder, so dP ignores them. Save the list here to use them.");
     expect(await shows(c)).toBe(false);
     await ok(save(c, [".circleci/"]));
     expect([await shows(c), await shows(c, ".tools/zebra.md")]).toEqual([true, false]);
@@ -227,19 +227,19 @@ describe("what counts on this computer", () => {
     const before = fs.readFileSync(listFile(dir), "utf-8");
     const closed = async (why: RegExp) => {
       const s = await state(c);
-      expect(s).toMatchObject({ added: [".circleci/"], accepted: false, problem: expect.stringMatching(/^dp ignores the added dot paths: dot-paths-accepted\.json \(next to dp's key file\) /) });
+      expect(s).toMatchObject({ added: [".circleci/"], accepted: false, problem: expect.stringMatching(/^dP ignores the added dot paths: dot-paths-accepted\.json \(next to dP's key file\) /) });
       expect(s.problem).toMatch(why);
       expect(await shows(c)).toBe(false);
       expect(await detail(save(c, [".tools/"]), 422)).toMatch(why);
       expect(fs.readFileSync(listFile(dir), "utf-8")).toBe(before);
     };
     fs.chmodSync(recordFile(), 0o644);
-    await closed(/can be read or written by other accounts; dp will not use it\. Run `chmod 600` on it\.$/);
+    await closed(/can be read or written by other accounts; dP will not use it\. Run `chmod 600` on it\.$/);
     fs.chmodSync(recordFile(), 0o600);
     expect(await shows(c)).toBe(true);
     fs.renameSync(recordFile(), `${recordFile()}.real`);
     fs.symlinkSync(`${recordFile()}.real`, recordFile());
-    await closed(/is a symbolic link; dp only uses a plain file it made\.$/);
+    await closed(/is a symbolic link; dP only uses a plain file it made\.$/);
     fs.rmSync(recordFile());
     for (const text of ["not json", '{"version": 2}', JSON.stringify({ version: 1, accepted: { [fs.realpathSync(dir)]: { hash: "x", at: "" } } })]) {
       fs.writeFileSync(recordFile(), text, { mode: 0o600 });
@@ -254,9 +254,9 @@ describe("what counts on this computer", () => {
     const target = put(tmpDir(), "elsewhere.json", listText([".circleci/"]));
     fs.mkdirSync(path.join(dir, ".dp"));
     fs.symlinkSync(target, listFile(dir));
-    const unusable = (why: string) => ({ ...DEFAULT, accepted: false, problem: `.dp/dot-paths.json cannot be used (${why}), so dp ignores it. Save the list here to replace it.` });
+    const unusable = (why: string) => ({ ...DEFAULT, accepted: false, problem: `.dp/dot-paths.json cannot be used (${why}), so dP ignores it. Save the list here to replace it.` });
     expect(await state(c)).toEqual(unusable("it is not a plain file: a link or a folder"));
-    expect(await detail(save(c, [".circleci/"]), 422)).toBe(".dp/dot-paths.json is a link or a folder; dp does not write through it.");
+    expect(await detail(save(c, [".circleci/"]), 422)).toBe(".dp/dot-paths.json is a link or a folder; dP does not write through it.");
     expect(fs.readFileSync(target, "utf-8")).toBe(listText([".circleci/"]));
     fs.rmSync(listFile(dir));
     for (const [text, why] of [
@@ -290,7 +290,7 @@ describe("what counts on this computer", () => {
 
 // ------------------------------------------------------------------ accounts and dp's own folders
 
-describe("no list opens the accounts, the keys or dp's settings", () => {
+describe("no list opens the accounts, the keys or dP's settings", () => {
   const USERS_WHY = (entry: string) => `"${entry}" would open the users file (accounts and password hashes) as code.`;
 
   it("a users file in a dot folder of the code: every entry that reaches it is refused, by its real path; a list saved before is ignored", async () => {
@@ -306,18 +306,18 @@ describe("no list opens the accounts, the keys or dp's settings", () => {
     // Saved while accounts were elsewhere, then dp starts with the file inside: the list is ignored as a whole.
     await ok(save(client(dir), [".circleci/", ".private/"]));
     const c = await client(dir, { usersFile: file }).as("architect");
-    expect(await state(c)).toMatchObject({ added: [".circleci/", ".private/"], accepted: false, problem: `dp ignores the added dot paths: ${USERS_WHY(".private/")}` });
+    expect(await state(c)).toMatchObject({ added: [".circleci/", ".private/"], accepted: false, problem: `dP ignores the added dot paths: ${USERS_WHY(".private/")}` });
     expect([await shows(c, ".private/team/users.json"), await shows(c)]).toEqual([false, false]);
     // Another folder beside it is no problem.
     expect(await ok(save(c, [".circleci/", ".private/other/"]))).toMatchObject({ accepted: true });
     expect([await shows(c, ".private/team/users.json"), await shows(c)]).toEqual([false, true]);
   });
 
-  it("dp's key folder inside the code folder, and a code folder inside the key folder", async () => {
+  it("dP's key folder inside the code folder, and a code folder inside the key folder", async () => {
     const dir = project();
     process.env.XDG_CONFIG_HOME = path.join(dir, ".settings");
     const c = client(dir);
-    const why = (e: string) => `"${e}" would open dp's key folder (its key and its records on this computer) as code.`;
+    const why = (e: string) => `"${e}" would open dP's key folder (its key and its records on this computer) as code.`;
     for (const e of [".settings/", ".settings/dp/", ".settings/dp/key", ".settings/dp/.x/", ".Settings/"]) expect([e, (await save(c, [e])).json().detail]).toEqual([e, why(e)]);
     // Letter case is ignored on both sides: another spelling of a folder that is not there yet is the same folder on some disks.
     process.env.XDG_CONFIG_HOME = path.join(dir, ".Settings");
@@ -331,11 +331,11 @@ describe("no list opens the accounts, the keys or dp's settings", () => {
     fs.mkdirSync(path.join(dir, ".settings", "dp"), { recursive: true });
     fs.copyFileSync(recordFile(), path.join(dir, ".settings", "dp", "dot-paths-accepted.json"));
     process.env.XDG_CONFIG_HOME = path.join(dir, ".settings");
-    expect((await ok(client(dir).get(URL))).problem).toBe(`dp ignores the added dot paths: ${why(".settings/")}`);
+    expect((await ok(client(dir).get(URL))).problem).toBe(`dP ignores the added dot paths: ${why(".settings/")}`);
     process.env.XDG_CONFIG_HOME = config;
     const inside = path.join(config, "dp", "code");
     fs.mkdirSync(inside, { recursive: true });
-    expect(await detail(save(client(dir, { codeRoot: inside }), [".circleci/"]), 422)).toBe("The code folder is inside dp's key folder, so no dot path can be added.");
+    expect(await detail(save(client(dir, { codeRoot: inside }), [".circleci/"]), 422)).toBe("The code folder is inside dP's key folder, so no dot path can be added.");
   });
 
   it("a .dp folder that is a link into a dot folder", async () => {
@@ -345,7 +345,7 @@ describe("no list opens the accounts, the keys or dp's settings", () => {
     fs.symlinkSync(path.join(".tools", "settings"), path.join(dir, ".dp"));
     const c = client(dir);
     // The project's own users file would be in it, whether or not there is one.
-    expect(await state(c)).toMatchObject({ added: [".circleci/", ".tools/"], accepted: false, problem: `dp ignores the added dot paths: ${USERS_WHY(".tools/")}` });
+    expect(await state(c)).toMatchObject({ added: [".circleci/", ".tools/"], accepted: false, problem: `dP ignores the added dot paths: ${USERS_WHY(".tools/")}` });
     expect([await shows(c, ".tools/settings/dot-paths.json"), await shows(c, ".tools/zebra.md")]).toEqual([false, false]);
     expect(await detail(save(c, [".tools/"]), 422)).toBe(USERS_WHY(".tools/"));
     for (const e of [".tools/settings/bmo.json", ".tools/settings/.x/"])
@@ -474,7 +474,7 @@ describe("the added entries are for what a person sees here", () => {
     for (const v of versions) expect([await shows(v), (await ok(v.get("/api/code/key", { owner: "api-application" }))).entries.map((e: any) => e.status)]).toEqual([false, ["not-checked"]]);
   });
 
-  it("the model still means the same everywhere: dp maps, links and plans nothing at an added entry", async () => {
+  it("the model still means the same everywhere: dP maps, links and plans nothing at an added entry", async () => {
     const { dir, c } = await accepted();
     expect(await detail(c.patch("/api/elements/database", { codePaths: [".circleci"] }), 422)).toMatch(/cannot be mapped/);
     expect(await detail(c.patch("/api/elements/database", { keyCode: [{ path: CONFIG }] }), 422)).toMatch(/cannot be mapped/);

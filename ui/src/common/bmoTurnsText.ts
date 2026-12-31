@@ -8,7 +8,7 @@ import type { BmoConversation, BmoConversationTurn, BmoLeftOut, BmoTurnProblem }
 
 /** What is said once a conversation is deleted and dp could not remove the files written for the person's agent (`left`: their folder). */
 export const filesLeft = (left: string): string =>
-  `The files that dp wrote for your agent are still in ${left}: dp could not delete them. They hold what was asked and what you said, so delete them yourself.`;
+  `The files that dP wrote for your agent are still in ${left}: dP could not delete them. They hold what was asked and what you said, so delete them yourself.`;
 
 /** A question of its own, or the turns of one split question. */
 export type ChatBlock = { kind: "ask"; turn: BmoConversationTurn } | { kind: "split"; group: number; parts: BmoConversationTurn[]; combine: BmoConversationTurn | null; turns: BmoConversationTurn[] };

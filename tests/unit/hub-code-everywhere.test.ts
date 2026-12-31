@@ -191,7 +191,7 @@ describe("a code folder that disappeared", () => {
     expect(fs.readFileSync(path.join(project, "architecture", "workspace.json"), "utf-8")).toBe(model);
   });
 
-  it("an acknowledged finding about code is not stale, before dp has noticed and after", async () => {
+  it("an acknowledged finding about code is not stale, before dP has noticed and after", async () => {
     const { c, repo, notice } = inHub();
     const ids = await acknowledged(c);
     away(repo);
@@ -204,7 +204,7 @@ describe("a code folder that disappeared", () => {
     expect(fs.existsSync(repo)).toBe(false);
   });
 
-  it("once dp has noticed, reads and the preview of an apply say why, and the last scan stays", async () => {
+  it("once dP has noticed, reads and the preview of an apply say why, and the last scan stays", async () => {
     const { c, project, repo, notice } = inHub();
     await ok(c.post("/api/import/scan", {}));
     const scanned = fs.readFileSync(evidenceFile(project), "utf-8");
@@ -226,7 +226,7 @@ describe("a code folder that disappeared", () => {
   });
 
   it.each([
-    ["in a hub, before dp has noticed", inHub],
+    ["in a hub, before dP has noticed", inHub],
     ["for one project with --code-root", alone],
   ])("%s: a scan is refused and the last one stays", async (_name, open) => {
     const { c, project, repo } = open();
@@ -239,7 +239,7 @@ describe("a code folder that disappeared", () => {
     expect(fs.existsSync(repo)).toBe(false);
   });
 
-  it("before dp has noticed, a search and a BMO preview say that the folder is not there", async () => {
+  it("before dP has noticed, a search and a BMO preview say that the folder is not there", async () => {
     const { c, repo } = inHub();
     await ok(c.get("/api/code/search", { q: "zebraOutside" }));
     expect((await ok(c.get("/api/find", { q: "zebraOutside" }))).files.files.length).toBeGreaterThan(0);

@@ -256,7 +256,7 @@ describe("who may", () => {
     expect(fs.existsSync(path.join(dir, ".dp", "digests"))).toBe(false);
   });
 
-  describe("a person who may not see them any more once dp has looked at the digests", () => {
+  describe("a person who may not see them any more once dP has looked at the digests", () => {
     const ID = "payments-service";
     const TEXT = "It takes a payment and tells the bank.";
     const listed = (dir: string) => saveRoles(dir, [...presetRoles(), ...ROLES.map((r) => (r.id === "reader" ? { ...r, cannotSee: ["Database"] } : r))], null);
@@ -331,7 +331,7 @@ describe("who may", () => {
       }
     });
 
-    it("also when that is while dp looks again, for the answer to a summary that was accepted", async () => {
+    it("also when that is while dP looks again, for the answer to a summary that was accepted", async () => {
       const { dir, reader, hash } = await waiting();
       during.run = () => (during.run = () => listed(dir));
       const r = await reader.post(`/api/digests/${ID}/summary`, { do: "accept", hash });

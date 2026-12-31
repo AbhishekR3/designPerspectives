@@ -22,7 +22,7 @@ const sources = (hits: readonly BmoFindHit[]): string[] => [...new Set(hits.filt
 /** Words that dp's own docs are full of, those about how dp is made too. */
 const QUESTIONS = ["draft", "changelog version added", "decision stored in the model", "security problem", "wave", "payments", "keyboard search", "apply a draft"];
 
-describe("the docs for a person who uses dp", () => {
+describe("the docs for a person who uses dP", () => {
   it("are every section of the README, the user guide, the how-to for drafts, the commands and the help card, in their order, and no other", () => {
     const corpus = buildRepoCorpus();
     const kept = helpForUse(corpus);
@@ -87,7 +87,7 @@ describe("GET /api/find?docs=use", () => {
     }
   });
 
-  it("the page counts the sections that it has no room for, and only those a person who uses dp reads", async () => {
+  it("the page counts the sections that it has no room for, and only those a person who uses dP reads", async () => {
     const c = client();
     const index = searchIndex({ ...((await ok(c.get("/api/state"))) as AppState), pinned: [] }, () => "x");
     let counted = 0;
@@ -123,7 +123,7 @@ describe("GET /api/find?docs=use", () => {
 });
 
 describe("without `docs`", () => {
-  it("the answer is what the chat's `find` has, which looks in all of dp's docs", async () => {
+  it("the answer is what the chat's `find` has, which looks in all of dP's docs", async () => {
     const c = client();
     for (const q of QUESTIONS) {
       const { hits } = (await ok(c.get("/api/find", { q, files: "0" }))) as FindResponse;

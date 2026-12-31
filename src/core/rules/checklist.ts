@@ -111,7 +111,7 @@ const ON_IMPORT = {
     const { intake, errors } = readIntake(root);
     const [first] = errors;
     if (first) {
-      const reason = "The form “About this system” of the code import has problems, so dp cannot tell which of its questions are answered.";
+      const reason = "The form “About this system” of the code import has problems, so dP cannot tell which of its questions are answered.";
       return cannotRead(errors.length, `The intake has problems: ${storedProblemText(first)}`, reason);
     }
     const left = intakeUnanswered(intake);
@@ -122,7 +122,7 @@ const ON_IMPORT = {
     try {
       return readEvidence(root) ? pass("The code was scanned.") : fail(1, "The code has not been scanned yet.");
     } catch (e) {
-      return cannotRead(1, `The scan cannot be read: ${(e as Error).message}`, "The scan of the code cannot be read, so dp cannot tell whether the code was scanned.");
+      return cannotRead(1, `The scan cannot be read: ${(e as Error).message}`, "The scan of the code cannot be read, so dP cannot tell whether the code was scanned.");
     }
   },
 
@@ -156,7 +156,7 @@ function levelFinal(root: string, level: "c1" | "c2" | "c3", what: string): Outc
   try {
     return readState(root).levels[level] ? pass(`${what} marked final.`) : fail(1, `${what} not marked final yet (Import code page).`);
   } catch (e) {
-    return cannotRead(1, `The import state cannot be read: ${(e as Error).message}`, "The code import's final levels or its ignore list cannot be read, so dp cannot tell which levels are final.");
+    return cannotRead(1, `The import state cannot be read: ${(e as Error).message}`, "The code import's final levels or its ignore list cannot be read, so dP cannot tell which levels are final.");
   }
 }
 
@@ -186,7 +186,7 @@ function outcome(rule: ChecklistRule, env: RuleEnv, idx: Index | null): Outcome 
       return flows(env.workspace);
     case "model-errors": {
       const errs = modelErrors(env.workspace, env.sidecar, env.decisions);
-      return errs.length ? fail(errs.length, `${plural(errs.length, "problem")}. First: ${errs[0]}`) : pass("dp finds no problem in the model.");
+      return errs.length ? fail(errs.length, `${plural(errs.length, "problem")}. First: ${errs[0]}`) : pass("dP finds no problem in the model.");
     }
     case "unmapped": {
       let warnings: string[];

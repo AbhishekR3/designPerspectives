@@ -70,7 +70,7 @@ test("a second undo right after it does not take the button of the notice away",
   await expect(page.getByTestId("draft-banner")).toContainText("Draft: Plan");
 });
 
-test("when a file of the model changed outside dp, Undo writes nothing and the page says once where the copy of the apply is", async ({ page, server }) => {
+test("when a file of the model changed outside dP, Undo writes nothing and the page says once where the copy of the apply is", async ({ page, server }) => {
   const id = (await call(server, "POST", "/drafts", { title: "Plan" })).id as string;
   await call(server, "PATCH", "/elements/atm", { description: "Draft words" }, id);
   await call(server, "POST", `/drafts/${id}/apply`);
@@ -81,7 +81,7 @@ test("when a file of the model changed outside dp, Undo writes nothing and the p
   fs.writeFileSync(file, changed);
 
   await page.getByTestId("undo").click();
-  await expect(report(page)).toContainText('Files of the model were changed outside dp, so the apply of draft "Plan" cannot be undone here any more.');
+  await expect(report(page)).toContainText('Files of the model were changed outside dP, so the apply of draft "Plan" cannot be undone here any more.');
   await expect(report(page)).toContainText(".dp/trash/apply-1");
   await expect(page.getByTestId("undo")).toBeDisabled();
   expect(fs.readFileSync(file, "utf-8")).toBe(changed);

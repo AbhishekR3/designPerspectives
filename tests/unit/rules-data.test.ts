@@ -36,7 +36,7 @@ const element = (id: string) => ({ type: "element", id }) as const;
 const accessOf = (...rows: Obj[]): string => JSON.stringify(rows);
 
 describe("what switches a rule on", () => {
-  it.each(DETECTORS)("%s runs in no project that did not ask for it: not with the rules dp starts with, nor with the other presets", (rule) => {
+  it.each(DETECTORS)("%s runs in no project that did not ask for it: not with the rules dP starts with, nor with the other presets", (rule) => {
     const ws = model(PROBLEM[rule]);
     const others = (Object.keys(PRESETS) as (keyof typeof PRESETS)[]).filter((p) => !presetsOf(rule).includes(p));
     expect(saidBy(run(ws, rulesAfter(null)), rule)).toEqual(NOTHING);
@@ -331,7 +331,7 @@ describe("several containers that write the same data", () => {
     describe("are all there is", () => {
       const both = [line("api", "db"), line("job", "db")];
       const holding = (db: Obj, ...lines: Obj[]): Parts => ({ people: boxes("ana"), containers: [...boxes("api", "job"), db], lines });
-      const SAID = expect.stringMatching(/^dp finds no data letters on the lines of the model.*who writes the data/) as string;
+      const SAID = expect.stringMatching(/^dP finds no data letters on the lines of the model.*who writes the data/) as string;
 
       it("said once for the model, when several containers could write the data of one store", () => {
         for (const db of [ordersDb, store("db", "", ["orders"]), store("db", "database", ["orders", "users"])]) {
@@ -577,7 +577,7 @@ describe("who can read sensitive data", () => {
       const parts = (db: Obj, ...people: string[]): Parts => ({ people: boxes(...people), containers: [...boxes("web", "api"), db], lines });
       const r = ask(rule, parts(cardsDb, "ana"));
       expect(r.found).toEqual([]);
-      expect(r.notChecked).toEqual([expect.stringMatching(/^dp finds no data letters on the lines of the model.*who can read the sensitive data/)]);
+      expect(r.notChecked).toEqual([expect.stringMatching(/^dP finds no data letters on the lines of the model.*who can read the sensitive data/)]);
       expect(ask(rule, parts(ordersDb, "ana"))).toEqual(NOTHING);
       expect(ask(rule, parts(cardsDb))).toEqual(NOTHING);
     });

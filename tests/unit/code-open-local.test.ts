@@ -92,7 +92,7 @@ describe("POST /api/code/open-local", () => {
     await refused(s.open("src/run.sh"), 422, neverReason("sh")!);
     await refused(s.open("sample_code/api/accounts.py"), 422, neverReason("py")!);
     await refused(s.open("page.html"), 422, neverReason("html")!);
-    await refused(s.open("logo.png"), 422, /^"Open in your editor" opens only source and data files \(ts, tsx, .*\)\. This one stays in dp's viewer\.$/);
+    await refused(s.open("logo.png"), 422, /^"Open in your editor" opens only source and data files \(ts, tsx, .*\)\. This one stays in dP's viewer\.$/);
     await refused(s.open("src/binary.ts"), 422, PROGRAM_INSIDE);
     await refused(s.open("sample_code"), 422, A_FOLDER);
     await refused(s.open("src/missing.ts"), 422, NO_FILE);
@@ -122,7 +122,7 @@ describe("code files are changed only through a draft", () => {
     expect(f).toMatchObject({ path: rel, content: before, planned: null, readOnly: true });
     expect(f).not.toHaveProperty("original");
     await refused(s.base.put("/api/code/file", { path: rel, content: "# changed\n", mtime: f.mtime }), 403, CODE_ON_MAIN);
-    expect(CODE_ON_MAIN).toBe("dp no longer changes code files on main: open a draft and plan the change there; it is written when the draft is applied.");
+    expect(CODE_ON_MAIN).toBe("dP no longer changes code files on main: open a draft and plan the change there; it is written when the draft is applied.");
     expect(fs.readFileSync(path.join(s.dir, rel), "utf-8")).toBe(before);
     expect((await ok(s.base.get("/api/state"))).can).not.toHaveProperty("writeCode");
   });

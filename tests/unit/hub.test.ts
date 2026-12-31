@@ -441,7 +441,7 @@ describe("hub", () => {
     expect(broken.projects.find((p: any) => p.id === "payments").error).toBeTruthy();
   });
 
-  it("a project that dp stops in while it reads it gives a card that says so, and no path of the computer; the others have theirs", async () => {
+  it("a project that dP stops in while it reads it gives a card that says so, and no path of the computer; the others have theirs", async () => {
     const dir = demoHub();
     const c = hubClient(dir, null);
     const drafts = path.join(dir, "payments", "architecture", "drafts");
@@ -449,14 +449,14 @@ describe("hub", () => {
     const good = await ok(c.get("/api/home"));
     expect(good.projects.map((p: any) => p.error)).toEqual(good.projects.map(() => null));
 
-    fs.writeFileSync(drafts, "A file, where dp keeps a folder.\n");
+    fs.writeFileSync(drafts, "A file, where dP keeps a folder.\n");
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const r = await c.get("/api/home");
     const notices = await c.get("/api/home/notices");
     const logged = log.mock.calls.map((args) => String(args[0]));
     log.mockRestore();
     expect([r.status, notices.status]).toEqual([200, 200]);
-    const SAID = "dp stopped while it read this project. The server log says why.";
+    const SAID = "dP stopped while it read this project. The server log says why.";
     const home = r.json();
     expect(home.projects.find((p: any) => p.id === "payments")).toMatchObject({ error: SAID });
     expect(home.attention.filter((a: any) => a.project === "payments")).toMatchObject([{ kind: "errors", severity: "error", text: SAID }]);

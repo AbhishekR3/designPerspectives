@@ -15,7 +15,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-const GONE = "This export is not there any more. dp keeps one for 10 minutes, until it is downloaded or the next one is made. Make it again.";
+const GONE = "This export is not there any more. dP keeps one for 10 minutes, until it is downloaded or the next one is made. Make it again.";
 
 /** What the tests plant, by where: each looks like a secret, and each is another text. */
 const PLANTED = {
@@ -39,7 +39,7 @@ async function secrets(): Promise<{ dir: string; c: Client; ids: Record<string, 
 
 const NOT_TICKED = (n: string): string => `${n} not ticked. Tick each of them, or change the model and make the export again.`;
 const CHANGED =
-  "Something in the project was changed after this export was made. A text that you ticked as no secret can be another one by now, so dp does not give this file out. Make it again: the ticks of texts that did not change stay.";
+  "Something in the project was changed after this export was made. A text that you ticked as no secret can be another one by now, so dP does not give this file out. Make it again: the ticks of texts that did not change stay.";
 const NOT_LISTED = '"allow" names a field that the report does not list as one that looks like a secret.';
 
 describe("fields that look like a secret", () => {
@@ -253,7 +253,7 @@ describe("the page that waits", () => {
     const tmp = ownTmp();
     const c = served(dir);
     const page = (): string => path.join(tmp.dir, tmp.left()[0]!, "page.html");
-    const NOT_THE_SAME = "The file is not the one that was reported any more, so dp does not give it out. Make the export again.";
+    const NOT_THE_SAME = "The file is not the one that was reported any more, so dP does not give it out. Make the export again.";
     const cases: [change: () => void, status: number, detail: string][] = [
       [() => fs.appendFileSync(page(), " "), 409, NOT_THE_SAME],
       [() => fs.rmSync(page()), 404, GONE],

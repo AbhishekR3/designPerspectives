@@ -48,7 +48,7 @@ const MAX_FILE = 16 * 1024 * 1024;
 const HUB_FILE = "hub.json";
 /** The word in a restore confirmation that stands for replacing the BMO settings. */
 export const BMO_CONFIRM = "bmo-settings";
-const BAD_BACKUP = "Wrong passphrase, or this file is not a dp credentials backup.";
+const BAD_BACKUP = "Wrong passphrase, or this file is not a dP credentials backup.";
 const RESULTS = ["works", "refused", "unreachable", "locked"];
 
 /** What a backup holds once opened. `key` is null only for a backup of an empty store made before any key existed. */
@@ -133,7 +133,7 @@ export function writeBackup(store: CredentialStore, to: string, passphrase: stri
   if (credentials.credentials.some((s) => typeof s.value === "string")) throw new ModelError("Some credentials are not sealed yet; try again.");
   // Reading a backup is strict and all or nothing: one entry that somebody changed in the file would make the whole of it useless, and that would show only when it is needed.
   const odd = credentials.credentials.find((s) => !parseEntry(s));
-  if (odd) throw new ModelError(`The entry "${odd.name}" in .dp/credentials.json is not as dp writes it, so a backup of it could not be restored. Remove it and add it again.`);
+  if (odd) throw new ModelError(`The entry "${odd.name}" in .dp/credentials.json is not as dP writes it, so a backup of it could not be restored. Remove it and add it again.`);
   const key = credentials.credentials.length ? store.keys.forSealing() : store.keys.current();
   const payload: BackupPayload = { key: key ? { from: key.from, secret: key.secret } : null, credentials, bmo: bmoText };
   const sealed = sealText(passphrase, AAD, JSON.stringify(payload), KDF);
@@ -143,7 +143,7 @@ export function writeBackup(store: CredentialStore, to: string, passphrase: stri
     createExclusive(target, JSON.stringify(doc, null, 2) + "\n", 0o600);
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "EEXIST") throw new ModelError(`${target} already exists; a backup never writes over a file. Choose a new name.`);
-    throw new ModelError(`dp cannot write the backup to ${target}: ${(e as NodeJS.ErrnoException).code ?? "error"}.`);
+    throw new ModelError(`dP cannot write the backup to ${target}: ${(e as NodeJS.ErrnoException).code ?? "error"}.`);
   }
   return { path: target, credentials: credentials.credentials.length, bmoSettings: bmoText !== null };
 }
@@ -167,7 +167,7 @@ export function readBackup(file: string, passphrase: string): BackupPayload {
     if (e instanceof ModelError) throw e;
     const code = (e as NodeJS.ErrnoException).code;
     if (code === "ENOENT") throw new ModelError(`There is no file ${file}.`);
-    throw new ModelError(`dp cannot read ${file}: ${code ?? "error"}.`);
+    throw new ModelError(`dP cannot read ${file}: ${code ?? "error"}.`);
   }
   let doc: unknown;
   try {

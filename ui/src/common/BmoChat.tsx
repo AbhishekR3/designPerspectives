@@ -1053,10 +1053,10 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
               aria-disabled={searching || undefined}
               aria-describedby={searching ? keysId : undefined}
               onClick={askDp}
-              title={blocked ? "Search dp's own help (no LLM is on)" : "Ask an LLM about dp itself; you see the preview first"}
+              title={blocked ? "Search dP's own help (no LLM is on)" : "Ask an LLM about dP itself; you see the preview first"}
               data-testid="bmo-ask-dp"
             >
-              Ask about dp
+              Ask about dP
             </button>
             <p id={keysId} className="muted small bmo-chat-keys">
               {searching && text.trim()

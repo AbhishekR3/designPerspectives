@@ -232,7 +232,7 @@ export function registerImport(app: Hono, ctx: Ctx): void {
     if (stored.errors.length && !mayLoosen) {
       throw new HttpError(
         403,
-        `The stored intake has problems, so dp cannot tell whether this loosens what the scan and BMO may open: ${intakeErrorText(stored.errors)}. Fix architecture/import/intake.json, or ask someone who holds \`import.final\` to save the intake.`,
+        `The stored intake has problems, so dP cannot tell whether this loosens what the scan and BMO may open: ${intakeErrorText(stored.errors)}. Fix architecture/import/intake.json, or ask someone who holds \`import.final\` to save the intake.`,
       );
     }
     if (loosened.length && !mayLoosen) {
@@ -386,7 +386,7 @@ export function registerImport(app: Hono, ctx: Ctx): void {
     // dp keeps one prompt. Checked against another part than the one it was written for, a right answer is refused, or lands there.
     if (here && asked && !samePart(here, asked)) {
       project.reloadIfChanged();
-      const last = `The last prompt dp wrote was for ${partWords(asked, project.workspace)}.`;
+      const last = `The last prompt dP wrote was for ${partWords(asked, project.workspace)}.`;
       if (b.text !== undefined && b.text !== null) throw new HttpError(409, `${last} Press “Write the prompt” here, then paste this answer again.`);
       // Writing one here removes the file of the person's agent, which is that part's answer.
       throw new HttpError(409, `${last} Add its answer there. Then press “Write the prompt” here, and give the new prompt to your agent.`);

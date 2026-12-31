@@ -95,7 +95,7 @@ function checkHandoffPlaces(root: string): void {
     throw e;
   }
   const out = [requestPath(root), descriptionPath(root)].find(leavesProject);
-  if (out) throw new ModelError(`architecture/import/${path.basename(out)} leads out of the project through a link, so dp neither reads nor writes it. Remove it, then create the prompt again.`);
+  if (out) throw new ModelError(`architecture/import/${path.basename(out)} leads out of the project through a link, so dP neither reads nor writes it. Remove it, then create the prompt again.`);
 }
 
 /** The description of the last describe-to-model handoff, or undefined (another task, none yet, or a link out of the project). */
@@ -322,7 +322,7 @@ function peopleBlock(told: Told, gate: FileSelector, digest?: Digest): NonNullab
   const { text: _text, ...read } = picked ?? { text: "" };
   const block = { ...made, ...(picked ? { picked: read as PickedFile } : {}) };
   if (interview.problem === null) return block;
-  return { ...block, leftOut: [{ what: "the answers of the guided import", reason: "not opened: dp could not read them", block: "feedback" }, ...block.leftOut] };
+  return { ...block, leftOut: [{ what: "the answers of the guided import", reason: "not opened: dP could not read them", block: "feedback" }, ...block.leftOut] };
 }
 
 /**

@@ -242,7 +242,7 @@ describe("twelve services, three of them from one folder", () => {
     const i = new Interview([...pieces, folders("api/src/orders", "api/src/billing")], { model: inside });
     expect(i.plan().sections.map((s) => s.id)).toEqual(["about", "c1", "c2", "c3:api"]);
     i.answers = { "c3:ask:worker:start": { choice: "none", by: "Ann", at: at(0) } };
-    expect(i.section("c3:worker")).toMatchObject({ state: "waiting", waiting: "It has the same code as api: dp asks about it there.", cards: [] });
+    expect(i.section("c3:worker")).toMatchObject({ state: "waiting", waiting: "It has the same code as api: dP asks about it there.", cards: [] });
   });
 });
 
@@ -268,7 +268,7 @@ describe("the state of a card", () => {
       answers: i.answers,
       intake: (x) => void (x.services = [{ match: { npm: ["stripe"] }, system: "Stripe", category: "llm" }]),
     });
-    expect(other.card(stripe)).toMatchObject({ state: "changed", note: "dp's proposal changed since you answered. Check it again." });
+    expect(other.card(stripe)).toMatchObject({ state: "changed", note: "dP's proposal changed since you answered. Check it again." });
     expect(other.section("c1").counts.left).toBe(other.section("c1").counts.total);
   });
 
@@ -505,7 +505,7 @@ describe("what is asked now", () => {
 
   it("does not build the inside of a container the scan did not look at, or with other folders added back", () => {
     const model = modelOf(SHOP, container("api", ["api"]));
-    const text = "Scan again first: dp has not looked for the parts of api yet.";
+    const text = "Scan again first: dP has not looked for the parts of api yet.";
     expect(new Interview(pieces, { model, roots: ["."] }).section("c3:api").blocked).toBe(text);
     expect(new Interview(pieces, { model, roots: ["api", "web"] }).section("c3:api").blocked).toBeUndefined();
     const i = new Interview(pieces, { model });
@@ -522,8 +522,8 @@ describe("what is asked now", () => {
     const now = new Interview(pieces, { model: modelOf(SHOP) }).inputs().inputs;
     const why = (inputs: Partial<InterviewInputs>) => new Interview(pieces, { model: modelOf(SHOP), inputs }).plan().rescan;
     expect(why({})).toBeNull();
-    expect(why({ stale: true })).toContain("earlier version of dp");
-    expect(why({ inputs: { ...now, base: "other" } })).toBe("What dp may read has changed since the scan.");
+    expect(why({ stale: true })).toContain("earlier version of dP");
+    expect(why({ inputs: { ...now, base: "other" } })).toBe("What dP may read has changed since the scan.");
     expect(why({ inputs: { ...now, roots: ["api"] } })).toBe("The containers or the left-out folders have changed since the scan.");
     expect(new Interview(pieces, { model: modelOf(SHOP), inputs: { stale: true } }).section("c2").blocked).toBeUndefined();
   });

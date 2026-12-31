@@ -118,7 +118,7 @@ export function removalPlan(
 
   const st = lstat(folder);
   if (!st) return refuse(`The folder ${folder} does not exist.`);
-  if (st.isSymbolicLink()) return refuse(`The folder ${folder} is a link; dp does not delete through links.`);
+  if (st.isSymbolicLink()) return refuse(`The folder ${folder} is a link; dP does not delete through links.`);
   if (!st.isDirectory()) return refuse(`${folder} is not a folder.`);
 
   const ci = caseInsensitiveDisk(hubDir);
@@ -131,7 +131,7 @@ export function removalPlan(
     return refuse(`The folder ${folder} cannot be read: ${(e as Error).message}`);
   }
   // Its own name leads somewhere else (a link that lstat did not see, such as a path with ".." through a link).
-  if (fold(real, ci) !== fold(expected, ci)) return refuse(`The folder ${folder} leads to ${real} through a link; dp does not delete through links.`);
+  if (fold(real, ci) !== fold(expected, ci)) return refuse(`The folder ${folder} leads to ${real} through a link; dP does not delete through links.`);
 
   const hub = realLoose(hubDir);
   if (insideFolder(real, hub, ci)) return refuse(`The folder ${folder} is or holds the hub folder.`);
@@ -159,18 +159,18 @@ export function removalPlan(
 
   const arch = path.join(folder, "architecture");
   const a = lstat(arch);
-  if (!a) return refuse(`The folder ${folder} has no architecture/ folder, so dp does not take it for a project folder.`, whole);
-  if (a.isSymbolicLink()) return refuse(`${arch} is a link; dp does not delete through links.`, whole);
+  if (!a) return refuse(`The folder ${folder} has no architecture/ folder, so dP does not take it for a project folder.`, whole);
+  if (a.isSymbolicLink()) return refuse(`${arch} is a link; dP does not delete through links.`, whole);
   if (!a.isDirectory()) return refuse(`${arch} is not a folder.`, whole);
   const dp = path.join(folder, ".dp");
   const d = lstat(dp);
-  if (d?.isSymbolicLink()) return refuse(`${dp} is a link; dp does not delete through links.`, whole);
+  if (d?.isSymbolicLink()) return refuse(`${dp} is a link; dP does not delete through links.`, whole);
 
   if (code !== null && [arch, dp].some((taken) => insideFolder(realLoose(taken), codeReal, ci)))
-    return refuse(`The project's code folder ${code} is in ${insideFolder(realLoose(arch), codeReal, ci) ? arch : dp}, and dp does not delete code.`);
+    return refuse(`The project's code folder ${code} is in ${insideFolder(realLoose(arch), codeReal, ci) ? arch : dp}, and dP does not delete code.`);
 
   const history = removalHistory(folder, { whole, inHub: insideFolder(hub, real, ci), gitByDp: entry.gitByDp });
-  if (history && "unknown" in history) return refuse(`dp cannot tell what would be lost with the git history in ${folder}. ${history.unknown}`, whole);
+  if (history && "unknown" in history) return refuse(`dP cannot tell what would be lost with the git history in ${folder}. ${history.unknown}`, whole);
   const paths = whole ? [folder] : [arch, ...(d ? [dp] : []), ...(history?.goes ? [path.join(folder, ".git")] : [])];
   return { folder, madeByDp, whole, codeInside, repositoryInside, paths, history, refused: null };
 }

@@ -29,7 +29,7 @@ export const isMissing = (e: unknown): boolean => (e as NodeJS.ErrnoException).c
 export const codeOf = (e: unknown): string => (e as NodeJS.ErrnoException).code ?? "error";
 
 const KEY_BYTES = 32;
-const KEY_NAME = `${CONVERSATION_KEY_FILE} (next to dp's key file)`;
+const KEY_NAME = `${CONVERSATION_KEY_FILE} (next to dP's key file)`;
 
 /** Reads at most `max` bytes of a plain file through one handle, never through a link; null when there is no such file. `check`: refuses it by its facts. */
 export function readPlain(file: string, max: number, check?: (st: fs.Stats) => void): Buffer | "link" | "not a file" | "too large" | null {
@@ -62,15 +62,15 @@ export function readKey(dir: string, words: KeyWords): Buffer | null {
   let got: ReturnType<typeof readPlain>;
   try {
     got = readPlain(path.join(dir, CONVERSATION_KEY_FILE), 1024, (st) => {
-      if (st.mode & 0o077) throw new StoreProblem(`${KEY_NAME} can be read or written by other accounts, so dp does not use it and ${words.not}. Run \`chmod 600\` on it.`);
-      if (typeof uid === "number" && st.uid !== uid) throw new StoreProblem(`${KEY_NAME} belongs to another account, so dp does not use it and ${words.not}.`);
+      if (st.mode & 0o077) throw new StoreProblem(`${KEY_NAME} can be read or written by other accounts, so dP does not use it and ${words.not}. Run \`chmod 600\` on it.`);
+      if (typeof uid === "number" && st.uid !== uid) throw new StoreProblem(`${KEY_NAME} belongs to another account, so dP does not use it and ${words.not}.`);
     });
   } catch (e) {
     if (e instanceof StoreProblem) throw e;
-    throw new StoreProblem(`dp cannot read ${KEY_NAME}: ${codeOf(e)}. ${words.not}.`);
+    throw new StoreProblem(`dP cannot read ${KEY_NAME}: ${codeOf(e)}. ${words.not}.`);
   }
   if (got === null) return null;
-  if (got === "link" || got === "not a file") throw new StoreProblem(`${KEY_NAME} is not a plain file that dp made, so ${words.not}.`);
+  if (got === "link" || got === "not a file") throw new StoreProblem(`${KEY_NAME} is not a plain file that dP made, so ${words.not}.`);
   const text = got === "too large" ? "" : got.toString("utf-8").replace(/\r?\n$/, "");
   const key = Buffer.from(text, "base64");
   if (key.length !== KEY_BYTES || key.toString("base64") !== text) throw new StoreProblem(`${KEY_NAME} is damaged, so ${words.not}. Remove it to start again (${words.gone}).`);
@@ -86,10 +86,10 @@ export function keyForWriting(dir: string, words: KeyWords): Buffer {
     fs.chmodSync(dir, 0o700); // this one folder only, never its parents
     createExclusive(path.join(dir, CONVERSATION_KEY_FILE), crypto.randomBytes(KEY_BYTES).toString("base64") + "\n", 0o600);
   } catch (e) {
-    if (codeOf(e) !== "EEXIST") throw new StoreProblem(`dp cannot create ${KEY_NAME}: ${codeOf(e)}. ${words.not}.`);
+    if (codeOf(e) !== "EEXIST") throw new StoreProblem(`dP cannot create ${KEY_NAME}: ${codeOf(e)}. ${words.not}.`);
   }
   const made = readKey(dir, words); // another dp's, when it was first
-  if (!made) throw new StoreProblem(`dp cannot create ${KEY_NAME}. ${words.not}.`);
+  if (!made) throw new StoreProblem(`dP cannot create ${KEY_NAME}. ${words.not}.`);
   return made;
 }
 

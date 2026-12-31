@@ -84,13 +84,13 @@ export const HELP_HINTS: HelpHint[] = [
   {
     id: "hint-checklist",
     needs: "checklist",
-    text: "Checklist: the Checklist button in the top bar (or L) opens a list of tasks, questions and assumptions. dp ticks the items it can check itself. Right-click a box, a line or empty space and choose Add to checklist… to link an item to it.",
+    text: "Checklist: the Checklist button in the top bar (or L) opens a list of tasks, questions and assumptions. dP ticks the items it can check itself. Right-click a box, a line or empty space and choose Add to checklist… to link an item to it.",
     onlyLooking: "Checklist: the Checklist button in the top bar (or L) opens a list of tasks, questions and assumptions.",
   },
   {
     id: "hint-own-agent",
     needs: "bmo",
-    text: "Your own agent: when BMO needs an LLM, choose Use my own agent or chat app, press Write the files, then give your agent the one line from Copy the line. A coding agent in this folder: paste the line. A chat app: copy the prompt, then open “or paste the answer here” and paste the reply. dp checks the answer before showing it.",
+    text: "Your own agent: when BMO needs an LLM, choose Use my own agent or chat app, press Write the files, then give your agent the one line from Copy the line. A coding agent in this folder: paste the line. A chat app: copy the prompt, then open “or paste the answer here” and paste the reply. dP checks the answer before showing it.",
   },
   { id: "hint-decisions-adr", text: "Decisions (architecture decision records, ADRs) are on the Decisions page." },
   {
@@ -111,19 +111,19 @@ export const HELP_HINTS: HelpHint[] = [
   },
   {
     id: "hint-data-access-page",
-    text: "Data access: the Data access button in the top bar shows, for each person and each container, which letters (create, read, update, delete) they have on which data, and what they can reach by following lines. These are the people of your model, not dp's own roles. A cell opens its lines, and the CSV button saves what the filters show.",
-    link: { text: "People and permissions (dp's own roles)", to: "people-roles" },
+    text: "Data access: the Data access button in the top bar shows, for each person and each container, which letters (create, read, update, delete) they have on which data, and what they can reach by following lines. These are the people of your model, not dP's own roles. A cell opens its lines, and the CSV button saves what the filters show.",
+    link: { text: "People and permissions (dP's own roles)", to: "people-roles" },
   },
   {
     id: "hint-findings-page",
     needs: "findings",
-    text: "Findings: the Findings button in the top bar lists what dp found that needs a look, such as a code path that does not exist. Fix it, or acknowledge a warning or a suggestion and say why it is fine.",
-    onlyLooking: "Findings: the Findings button in the top bar lists what dp found that needs a look, such as a code path that does not exist, and what the team acknowledged, with the reason.",
+    text: "Findings: the Findings button in the top bar lists what dP found that needs a look, such as a code path that does not exist. Fix it, or acknowledge a warning or a suggestion and say why it is fine.",
+    onlyLooking: "Findings: the Findings button in the top bar lists what dP found that needs a look, such as a code path that does not exist, and what the team acknowledged, with the reason.",
   },
   {
     id: "hint-rules-page",
     needs: "rules",
-    text: "Rules: the Rules button on the Findings page shows every check dp makes. Switch a preset such as C4 basics, or a single rule, on or off, choose how serious a rule is, and set its limits. A rule never stops a save. Warnings about empty fields are on the Findings page and not in the number on its button.",
+    text: "Rules: the Rules button on the Findings page shows every check dP makes. Switch a preset such as C4 basics, or a single rule, on or off, choose how serious a rule is, and set its limits. A rule never stops a save. Warnings about empty fields are on the Findings page and not in the number on its button.",
   },
   {
     id: "hint-front-end-back-end",
@@ -154,7 +154,7 @@ export const HELP_HINTS: HelpHint[] = [
   {
     id: "hint-cannot-see",
     needs: "edit",
-    text: "What a role cannot see: a role can have a list of tags (People and permissions, Roles). dp then leaves out the elements with such a tag, what is inside them, their lines and what is only about them, in diagrams, lists, figures, exports and what BMO is sent. It does not change words that people typed in other texts, comments or reference notes, and it does not lock the files: whoever has the repository can read all of it.",
+    text: "What a role cannot see: a role can have a list of tags (People and permissions, Roles). dP then leaves out the elements with such a tag, what is inside them, their lines and what is only about them, in diagrams, lists, figures, exports and what BMO is sent. It does not change words that people typed in other texts, comments or reference notes, and it does not lock the files: whoever has the repository can read all of it.",
     link: { text: "People and permissions, Roles", to: "people-roles" },
   },
   {
@@ -164,7 +164,7 @@ export const HELP_HINTS: HelpHint[] = [
   },
   {
     id: "hint-download",
-    text: "Download, above the diagram: the diagram as a picture, the elements as CSV and, where dp serves one project to your own computer, the whole project as one page for people who do not have dp.",
+    text: "Download, above the diagram: the diagram as a picture, the elements as CSV and, where dP serves one project to your own computer, the whole project as one page for people who do not have dP.",
     onlyLooking: "Download, above the diagram: the diagram as a picture, and the elements as CSV.",
   },
   { id: "hint-dashed-lines", text: "Dashed lines are derived from relationships between elements inside the boxes." },

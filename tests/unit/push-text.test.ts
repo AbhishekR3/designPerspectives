@@ -97,24 +97,24 @@ describe("which projects get a line", () => {
 });
 
 describe("what is known without asking", () => {
-  it("says only what dp knows", () => {
+  it("says only what dP knows", () => {
     expect(knownText(state())).toBe("2 commits not pushed, as of the last push or pull.");
     expect(knownText(state({ known: null }))).toBe("Nothing was pushed from here yet.");
     expect(knownText(state({ known: { commits: 0, other: 0 } }))).toBe("Everything was pushed, as of the last push or pull.");
-    expect(knownText(state(none))).toBe("No remote is set, so dp does not push this history.");
+    expect(knownText(state(none))).toBe("No remote is set, so dP does not push this history.");
     // No branch, or a repository that dp cannot look at: nothing is said of what was pushed.
-    expect(knownText(state({ branch: null, known: null }))).toBe("This repository is on no branch, and dp pushes the branch it is on.");
-    expect(knownText(state({ ...none, hasRemote: null, known: null }))).toBe("dp cannot tell where this history is pushed.");
+    expect(knownText(state({ branch: null, known: null }))).toBe("This repository is on no branch, and dP pushes the branch it is on.");
+    expect(knownText(state({ ...none, hasRemote: null, known: null }))).toBe("dP cannot tell where this history is pushed.");
   });
 
   it("keeps the button while another git job runs: the dialog asks anew", () => {
-    const view = lineView(state({ refused: { code: "busy", reason: "dp is working in this repository." } }));
-    expect(view).toMatchObject({ push: true, refused: "dp is working in this repository." });
+    const view = lineView(state({ refused: { code: "busy", reason: "dP is working in this repository." } }));
+    expect(view).toMatchObject({ push: true, refused: "dP is working in this repository." });
   });
 });
 
 describe("an answer that did not come", () => {
-  it("may be done all the same; a refusal of dp is not", async () => {
+  it("may be done all the same; a refusal of dP is not", async () => {
     // By a name that the type check does not follow: the page's own files import without endings.
     const api = "../../ui/src/api.js";
     const { ApiError, mayBeDone } = await import(api);
@@ -147,8 +147,8 @@ describe("the words of the push", () => {
       expect(pullFirst(odd)).toBe("The remote has commits this project does not have. Pull first (git pull, with this branch, in the project folder), then push again.");
   });
 
-  it("does not say dp did not push where nobody knows, or where nothing failed", () => {
-    expect(failedText("hook", "The hook said no.")).toBe("dp did not push. The hook said no.");
+  it("does not say dP did not push where nobody knows, or where nothing failed", () => {
+    expect(failedText("hook", "The hook said no.")).toBe("dP did not push. The hook said no.");
     expect(failedText("unclear", "Look at the remote.")).toBe("Look at the remote.");
     expect(failedText("up-to-date", "Nothing to push.")).toBe("Nothing to push.");
   });

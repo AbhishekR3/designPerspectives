@@ -101,7 +101,7 @@ describe("what goes into a commit", () => {
     expect(status(hub)).toEqual([]);
   });
 
-  it("not what dp keeps to itself, is just writing, or git ignores; and not a repository inside", () => {
+  it("not what dP keeps to itself, is just writing, or git ignores; and not a repository inside", () => {
     const dir = shopRepo();
     put(dir, ".gitignore", "*.log\n");
     for (const f of [
@@ -184,7 +184,7 @@ describe("what goes into a commit", () => {
     expect(done(await commit(dir)).besideTotal).toBe(0);
     expect(git(dir, "show", "HEAD:architecture/big/a.bin")).toBe("CONTENT\n");
     put(dir, "architecture/big/a.bin", "changed\n");
-    expect(commitState(askFor(dir)).refused).toMatchObject({ code: "nothing", reason: expect.stringContaining("1 file may have changed and is left out. dp cannot tell whether it changed") });
+    expect(commitState(askFor(dir)).refused).toMatchObject({ code: "nothing", reason: expect.stringContaining("1 file may have changed and is left out. dP cannot tell whether it changed") });
   });
 
   it("what a sparse checkout left out is not removed", async () => {
@@ -384,7 +384,7 @@ describe("the programs a repository names", () => {
   it("start after it for a commit made here, and not for one from elsewhere", async () => {
     const { dir, ran } = hostile();
     accept(dir);
-    expect(refused(await commit(dir, {}, { here: false }))).toMatchObject({ code: "programs", reason: expect.stringContaining("only for commits and pushes made on the computer that runs dp") });
+    expect(refused(await commit(dir, {}, { here: false }))).toMatchObject({ code: "programs", reason: expect.stringContaining("only for commits and pushes made on the computer that runs dP") });
     expect(ran()).toEqual([]);
     done(await commit(dir));
     expect(ran()).toEqual(["clean", "hook"]); // never the file monitor
@@ -412,7 +412,7 @@ describe("the programs a repository names", () => {
     done(await commit(dir, {}, { here: false }));
   });
 
-  it("nothing of dp's settings, and no secret, reaches git and its hooks", async () => {
+  it("nothing of dP's settings, and no secret, reaches git and its hooks", async () => {
     const env = gitWriteEnv({
       PATH: "/bin",
       HOME: "/h",
@@ -465,7 +465,7 @@ describe("one git command that writes", () => {
 });
 
 describe("the setting to commit when a draft is applied", () => {
-  it("is off until switched on, stays out of git, and a file dp cannot read is not written over", () => {
+  it("is off until switched on, stays out of git, and a file dP cannot read is not written over", () => {
     const dir = shopRepo();
     const file = path.join(dir, ".dp", "commit.json");
     expect(commitsOnApply(dir)).toBe(false);

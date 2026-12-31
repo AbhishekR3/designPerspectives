@@ -76,19 +76,19 @@ export const writeAccepted = (record: AcceptRecord, file: string, entries: Accep
 
 /** `readAccepted` for a record with entries of its own form. */
 export function readEntries<T>(record: AcceptRecord, file: string, form: EntryForm<T>): Record<string, T> {
-  const name = record.showPath ? file : `${record.file} (next to dp's key file)`;
+  const name = record.showPath ? file : `${record.file} (next to dP's key file)`;
   let st: fs.Stats;
   try {
     st = fs.lstatSync(file);
   } catch (e) {
     if (codeOf(e) === "ENOENT") return {};
-    throw new ModelError(`dp cannot read ${name}: ${codeOf(e) ?? "error"}.`);
+    throw new ModelError(`dP cannot read ${name}: ${codeOf(e) ?? "error"}.`);
   }
-  if (st.isSymbolicLink()) throw new ModelError(`${name} is a symbolic link; dp only uses a plain file it made.`);
+  if (st.isSymbolicLink()) throw new ModelError(`${name} is a symbolic link; dP only uses a plain file it made.`);
   if (!st.isFile()) throw new ModelError(`${name} is not a plain file.`);
-  if (st.mode & 0o077) throw new ModelError(`${name} can be read or written by other accounts; dp will not use it. Run \`chmod 600${record.showPath ? ` ${file}\`` : "` on it"}.`);
+  if (st.mode & 0o077) throw new ModelError(`${name} can be read or written by other accounts; dP will not use it. Run \`chmod 600${record.showPath ? ` ${file}\`` : "` on it"}.`);
   const uid = typeof process.getuid === "function" ? process.getuid() : undefined;
-  if (typeof uid === "number" && st.uid !== uid) throw new ModelError(`${name} belongs to another account; dp will not use it.`);
+  if (typeof uid === "number" && st.uid !== uid) throw new ModelError(`${name} belongs to another account; dP will not use it.`);
   if (st.size > 4 * 1024 * 1024) throw new ModelError(`${name} is damaged.`);
   let doc: unknown;
   try {

@@ -110,7 +110,7 @@ export function FindingsPage({ state, findings, contracts, mark, show, onShown, 
         <p className="visually-hidden" role="status" data-testid="findings-reloaded">
           {checked}
         </p>
-        <p className="muted">What dp found in this version of the model that needs a look.{can ? " Fix it, or acknowledge it and say why it is fine." : ""}</p>
+        <p className="muted">What dP found in this version of the model that needs a look.{can ? " Fix it, or acknowledge it and say why it is fine." : ""}</p>
         {empty > 0 && (
           <p className="muted" data-testid="findings-empty-fields">
             {empty === 1 ? "1 warning is an empty field" : `${empty} warnings are empty fields`}. The number on the Findings button leaves {empty === 1 ? "it" : "them"} out.

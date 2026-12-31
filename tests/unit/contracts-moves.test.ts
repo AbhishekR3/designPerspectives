@@ -52,7 +52,7 @@ describe("two OpenAPI files on one relationship", () => {
     put(dir, "web--payments", ENDPOINTS_KEY, endpoints("GET /users", "GET /orders", "GET /carts"));
     expect(problems(dir)).toEqual(["unreadable: api/users.json: it has no operation for GET /carts, and neither have the other OpenAPI files of this relationship"]);
     write(dir, ORDERS.file!, "{");
-    expect(problems(dir)).toEqual(["unreadable: api/orders.json: it is not JSON, and dp reads JSON only: export it to JSON"]);
+    expect(problems(dir)).toEqual(["unreadable: api/orders.json: it is not JSON, and dP reads JSON only: export it to JSON"]);
   });
 
   it("who may not see the other file is not told that there is one", () => {
@@ -173,7 +173,7 @@ describe("several files that moved at once", () => {
     expect(stats(dir)).toEqual({ "events/payment.json": "same", "events/order.json": "same" });
   });
 
-  it("dp does not choose where nothing tells them apart", () => {
+  it("dP does not choose where nothing tells them apart", () => {
     const dir = twoSchemas();
     write(dir, "events/a.json", schema({ id: "string" }));
     write(dir, "events/b.json", schema({ amount: "string" }));
@@ -444,7 +444,7 @@ describe("the end of a run", () => {
       const said = (contractFindings(index, found).notRun ?? []).map((x) => x.reason).join(" ");
       const failures = contractFailures("any", index, contractsResponse({ index, run: { items: [], contracts: found } }), found).join(" ");
       if (found.isCut)
-        expect([said, failures], `${n} looks`).toEqual([expect.stringContaining("dp stopped before it got to this"), expect.stringContaining("dp stopped before it had looked at every contract")]);
+        expect([said, failures], `${n} looks`).toEqual([expect.stringContaining("dP stopped before it got to this"), expect.stringContaining("dP stopped before it had looked at every contract")]);
       else whole++;
       // What a person marks of a run that was cut takes no other mark away.
       const [item] = itemsOf(found).filter((i) => i.relationshipId === "web--payments" && i.hash);
@@ -520,8 +520,8 @@ describe("the end of a run", () => {
     const found = look(dir, { code: { ...gateOf(dir), budget: { ms: 25, bytes: 1e6, now: () => (t += 10) } } });
     expect(found.isCut).toBe(true);
     expect(found.contracts.map((c) => c.problems.map((p) => `${p.state}: ${p.text}`))).toEqual([
-      ["not-checked: api/payments.json: dp stopped before it got to this"],
-      ["not-checked: schemas/order.json: dp stopped before it got to this"],
+      ["not-checked: api/payments.json: dP stopped before it got to this"],
+      ["not-checked: schemas/order.json: dP stopped before it got to this"],
     ]);
     expect(itemsOf(found).length).toBeLessThan(3);
     expect(look(dir).isCut).toBe(false);

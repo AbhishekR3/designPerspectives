@@ -516,7 +516,7 @@ describe("docs go through the file gate", () => {
     expect(blockOf(pack, "manifest")).toMatch(/the doc docs\/private\/plan\.md — not opened/);
   });
 
-  it("with the code root above the project, no dp model folder is walked at any depth, nor the project's own or its handoff folder", () => {
+  it("with the code root above the project, no dP model folder is walked at any depth, nor the project's own or its handoff folder", () => {
     const top = tmpDir();
     const proj = path.join(top, "proj");
     fs.cpSync(demoDir(), proj, { recursive: true });
@@ -729,7 +729,7 @@ describe("fields left out on purpose", () => {
     expect(problems).toEqual([]);
   });
 
-  it("an id that holds a secret-looking word (session-cache) does not get its line masked: dp's own lines never put an id before a colon", () => {
+  it("an id that holds a secret-looking word (session-cache) does not get its line masked: dP's own lines never put an id before a colon", () => {
     const pack = packOf(planTask(env(), { task: "explain", element: "session-cache", lens: "architect" }));
     const text = pack.blocks.map((b) => b.text).join("\n");
     expect(text).toContain("security-component--session-cache");

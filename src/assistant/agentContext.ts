@@ -239,7 +239,7 @@ function unread(reader: ContractReader, ref: ContractRef): string | null {
   const text = reader.at(ref.file);
   const said = !(text instanceof ContractText) ? text : ref.kind === "openapi" ? text.operations() : null;
   if (said === null || !("state" in said)) return null;
-  return said.state === "not-checked" ? `dp did not look at the file: ${said.why}` : `dp cannot use the file: ${said.why}`;
+  return said.state === "not-checked" ? `dP did not look at the file: ${said.why}` : `dP cannot use the file: ${said.why}`;
 }
 
 /** Every relationship that has a contract, uses it, or may use it: the ones that have it first. */
@@ -279,7 +279,7 @@ function contractItems(v: View, { inside, lines, box }: Subject): Item[] {
 const contractSection = (v: View, items: Item[], part: number): Section => ({
   name: "contracts",
   title: "Contracts",
-  about: `What is agreed about the calls and messages here, who makes it and everybody who uses it.${items.length && v.impact().reader.isCut ? " dp stopped before it had looked at every contract file, so there can be more to say." : ""}`,
+  about: `What is agreed about the calls and messages here, who makes it and everybody who uses it.${items.length && v.impact().reader.isCut ? " dP stopped before it had looked at every contract file, so there can be more to say." : ""}`,
   part,
   items,
   rest: "`get_context` with the ID of the relationship has what is agreed about it.",

@@ -123,7 +123,7 @@ describe("on by default (no LLM connected), and the settings", () => {
     const before = tree(dir);
     const st = await ok(c.get("/api/bmo"));
     expect(st).toMatchObject({ enabled: true, backend: "handoff", provider: null, fake: false, canAdmin: true, problem: null });
-    expect(st.canRun).toEqual({ ok: false, reason: `${NEEDS_LLM} BMO hands prompts to your own coding agent; dp calls no model.` });
+    expect(st.canRun).toEqual({ ok: false, reason: `${NEEDS_LLM} BMO hands prompts to your own coding agent; dP calls no model.` });
     expect(st.tasks.map((t: any) => t.id).sort()).toEqual([
       "antipattern-review",
       "ask",
@@ -300,7 +300,7 @@ describe("every task, preview then run", () => {
     expect(await code([1])).toBe(422);
   });
 
-  it("challenge: the lints are dp's own findings about the diagram", async () => {
+  it("challenge: the lints are dP's own findings about the diagram", async () => {
     const { backend, c } = app();
     await ok(c.post("/api/elements", { kind: "container", parentId: "internet-banking-system", name: "Bare Box" }));
     const edge = (await ok(c.get(`/api/diagrams/${DIAGRAM}`))).edges.find((e: any) => !e.derived);
@@ -315,7 +315,7 @@ describe("every task, preview then run", () => {
     expect(user).toContain('The container "Bare Box" has no technology.');
   });
 
-  it("challenge: an empty field is said once, a label dp numbered is one too, and a rule made a problem is told only where it touches the diagram", async () => {
+  it("challenge: an empty field is said once, a label dP numbered is one too, and a rule made a problem is told only where it touches the diagram", async () => {
     const { backend, c } = app();
     await ok(c.post("/api/elements", { kind: "container", parentId: "internet-banking-system", name: "Bare Box" }));
     const edge = (await ok(c.get(`/api/diagrams/${DIAGRAM}`))).edges.find((e: any) => !e.derived);
@@ -595,7 +595,7 @@ describe("failures", () => {
     const b = run.json();
     expect(b.errors.length).toBeGreaterThan(0);
     expect(b.errors[0]).toEqual({ pointer: expect.any(String), message: expect.any(String) });
-    expect(b.pasteBack).toContain("dp could not use your answer (task describe-to-model");
+    expect(b.pasteBack).toContain("dP could not use your answer (task describe-to-model");
     expect(b.detail).toMatch(/could not be used/);
     expect(tree(dir)).toEqual(before);
     expect((await ok(c.get("/api/state"))).drafts).toEqual([]);
@@ -639,9 +639,9 @@ describe("failures", () => {
     const cut = good.slice(0, 200);
     const said: [reply: string, problem: string, text: string][] = [
       [cut, "cut-off", "The reply looks cut off: it ends inside a string at line 1."],
-      ["I am sorry, but I cannot do that.", "prose-wrapped", "There is no JSON answer in this reply: it is text only. dp needs the answer as a JSON object."],
+      ["I am sorry, but I cannot do that.", "prose-wrapped", "There is no JSON answer in this reply: it is text only. dP needs the answer as a JSON object."],
       ['{\n  "schemaVersion": 1,,\n}', "not-json", 'The JSON in the reply is not valid: line 2, column 22 ("schemaVersion": 1,,).'],
-      [`[${good}]`, "not-json", "The reply is a list, and dp needs the answer as one JSON object, not a list."],
+      [`[${good}]`, "not-json", "The reply is a list, and dP needs the answer as one JSON object, not a list."],
       ["  ", "empty", "The reply is empty."],
     ];
     for (const [reply, problem, problemText] of said) {
@@ -652,7 +652,7 @@ describe("failures", () => {
         expect([run.status, run.json()], problem).toEqual([422, expect.objectContaining({ problem, problemText })]);
         // What was there before stays: the validator's own words and the text to copy.
         expect(run.json().detail).toMatch(/^The answer could not be used: 1 problem\. First: /);
-        expect(run.json().pasteBack).toContain("dp could not use your answer (task import-level");
+        expect(run.json().pasteBack).toContain("dP could not use your answer (task import-level");
       }
       expect((await previewRun(c, BODY.explain!)).run.json()).toMatchObject({ problem, problemText: problemText.replace("the answer as", "the statements and unknowns as") });
       expect((await ok(c.get("/api/state"))).drafts).toEqual([]);

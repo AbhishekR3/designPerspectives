@@ -317,7 +317,7 @@ export class AppliedDraft implements StepEffect {
     if (all) this.made?.remove();
     this.tidy();
     if (all) return;
-    return `dp could not put everything back: ${copy?.there() ? `what was there before is in ${copy.shown}, and its apply.json says what is where.` : "its log names the files."}`;
+    return `dP could not put everything back: ${copy?.there() ? `what was there before is in ${copy.shown}, and its apply.json says what is where.` : "its log names the files."}`;
   }
 
   done(way: StepWay): void {
@@ -386,7 +386,7 @@ export class AppliedDraft implements StepEffect {
     } catch (e) {
       if (!(e instanceof NoCopy)) throw e;
       if (!first && !(job.partial && !this.code.size)) {
-        throw new ModelError(`The apply of draft "${job.title}" cannot be done again: dp cannot keep a copy of what it takes away (${e.message}).`);
+        throw new ModelError(`The apply of draft "${job.title}" cannot be done again: dP cannot keep a copy of what it takes away (${e.message}).`);
       }
       next.noCopy = e.message;
     }
@@ -429,8 +429,8 @@ export class AppliedDraft implements StepEffect {
     const [arch, draft] = [path.basename(job.main.dir), path.relative(job.main.root, job.folder).split(path.sep).join("/")];
     return {
       readMe: [
-        `dp (designPerspectives) made this folder when the draft "${job.title}" was applied to the main model. It holds what that apply changed or took away.`,
-        "The Undo button of dp brings it back, as long as dp was not stopped and no file of the model was changed outside dp since. Later you can do it by hand: stop dp, then copy what you need to the places named here. They are folders of the project.",
+        `dP (designPerspectives) made this folder when the draft "${job.title}" was applied to the main model. It holds what that apply changed or took away.`,
+        "The Undo button of dP brings it back, as long as dP was not stopped and no file of the model was changed outside dP since. Later you can do it by hand: stop dP, then copy what you need to the places named here. They are folders of the project.",
         job.partial
           ? `draft/ holds the files of the draft as they were. The draft itself stayed, with the items that were not accepted: copy these files over the ones in ${draft}/.`
           : `draft/, when it is here, is the draft. To have it back, copy the folder draft/ to ${draft}/.`,
@@ -441,8 +441,8 @@ export class AppliedDraft implements StepEffect {
             ]
           : []),
         `threads/, when it is here, holds the comments that were deleted with the apply. Copy them to ${arch}/comments/.`,
-        `import/, when it is here, holds dp's records of an import. Copy ledger.json to ${arch}/import/, and pending.json and review.json to ${arch}/import/pending/${job.id}.json and ${arch}/import/reviews/${job.id}.json.`,
-        `dp deletes this folder after ${APPLIES_KEPT} more applies. When it is older than ${TRASH_DAYS} days, dp deletes it the next time it starts or a draft is applied, not on the day itself. Copy it to another place to keep it longer, or delete it yourself when you do not need it.`,
+        `import/, when it is here, holds dP's records of an import. Copy ledger.json to ${arch}/import/, and pending.json and review.json to ${arch}/import/pending/${job.id}.json and ${arch}/import/reviews/${job.id}.json.`,
+        `dP deletes this folder after ${APPLIES_KEPT} more applies. When it is older than ${TRASH_DAYS} days, dP deletes it the next time it starts or a draft is applied, not on the day itself. Copy it to another place to keep it longer, or delete it yourself when you do not need it.`,
         "The files can hold secrets from your code. Do not share them and do not add them to git.",
       ],
       draft: { id: job.id, title: job.title },
@@ -656,12 +656,12 @@ export class AppliedDraft implements StepEffect {
     const { folder, id } = job;
     const { copy } = state;
     const only = "so the draft and its code files do not come back.";
-    if (!copy) return void notes.push(`dp has no copy of what the apply took away (${state.noCopy}), ${only}`);
+    if (!copy) return void notes.push(`dP has no copy of what the apply took away (${state.noCopy}), ${only}`);
     if (!copy.there()) {
       next.copy = null;
       next.draft = "gone";
       next.noCopy = `${copy.shown} is not there any more`;
-      return void notes.push(`The copy in ${copy.shown} is not there any more (dp keeps the last ${APPLIES_KEPT} applies, for ${TRASH_DAYS} days), ${only}`);
+      return void notes.push(`The copy in ${copy.shown} is not there any more (dP keeps the last ${APPLIES_KEPT} applies, for ${TRASH_DAYS} days), ${only}`);
     }
     const where = `Its files are in ${copy.shown}/draft.`;
     const drafts = path.dirname(folder);
@@ -680,7 +680,7 @@ export class AppliedDraft implements StepEffect {
     this.back.push(() => copy.take(folder));
     next.draft = "back";
     this.outcome.draft = "restored";
-    if (this.hadCopies) notes.push("What a coding agent changed in the draft can no longer be taken out change by change or put back: dp's copies for that went with the apply.");
+    if (this.hadCopies) notes.push("What a coding agent changed in the draft can no longer be taken out change by change or put back: dP's copies for that went with the apply.");
     this.swapRecord("pending");
     this.swapRecord("review");
   }
@@ -888,7 +888,7 @@ export function removeHalfDrafts(drafts: string): void {
     };
     withModelLock(path.dirname(path.dirname(drafts)), remove, { needed: true });
   } catch (e) {
-    logError(`Could not delete what a stopped dp left in ${drafts}:`, e);
+    logError(`Could not delete what a stopped dP left in ${drafts}:`, e);
   }
 }
 

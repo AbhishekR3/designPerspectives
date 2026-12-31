@@ -40,7 +40,7 @@ describe("reading", () => {
     expect(readRules(withRules('{"presets":[]}')).presets).toEqual([]);
   });
 
-  it("names each preset once, dp's own first, and keeps what it does not know", () => {
+  it("names each preset once, dP's own first, and keeps what it does not know", () => {
     expect(readRules(withRules('{"presets":["from-newer","c4-basics","from-newer",3,null,"another"]}')).presets).toEqual(["c4-basics", "from-newer", "another"]);
     expect(readRules(withRules(NEWER))).toEqual({
       presets: ["c4-basics", "from-newer"],
@@ -60,7 +60,7 @@ describe("reading", () => {
     expect(ruleState(readRules(withRules('{"overrides":{"structure/bottleneck":{"params":{"dependents":6}}}}')), "structure/bottleneck").params).toEqual({ dependents: 6 });
   });
 
-  it("a rule or a preset with the name of something every object has is one dp does not know", () => {
+  it("a rule or a preset with the name of something every object has is one dP does not know", () => {
     const text = '{"presets":["constructor","__proto__"],"overrides":{"__proto__":{"off":true},"constructor":{"off":true},"labels":{"params":{"__proto__":{"dependents":9},"toString":4}}}}';
     const r = readRules(withRules(text));
     expect(r.presets).toEqual(["constructor", "__proto__"]);
@@ -80,7 +80,7 @@ describe("the file", () => {
     expect(Object.keys(sidecarData(emptySidecar()))).not.toContain("rules");
   });
 
-  it("has the block after the layouts and before what dp does not know", () => {
+  it("has the block after the layouts and before what dP does not know", () => {
     const sc = parseSidecar('{"other":1,"rules":{"presets":[]},"layouts":{"landscape":{"note":"n"}},"version":1}');
     expect(Object.keys(sidecarData(sc))).toEqual(["version", "tagGroups", "lenses", "layouts", "rules", "other"]);
   });
@@ -121,7 +121,7 @@ describe("changing", () => {
     expect(changed("{}", { overrides: { labels: { off: false } } })).toBe('{"overrides":{"labels":{"off":false}}}');
   });
 
-  it("keeps what a newer dp wrote through every edit", () => {
+  it("keeps what a newer dP wrote through every edit", () => {
     expect(changed(NEWER, { presets: { "c4-basics": false }, overrides: { labels: { severity: "error" } } })).toBe(
       '{"presets":["from-newer"],"overrides":{"labels":{"off":true,"severity":"error","since":"1.2"},"newer/rule":{"severity":"critical","params":{"words":["a"]}}},"profile":{"x":1}}',
     );
@@ -146,12 +146,12 @@ describe("changing", () => {
       [{ presets: {}, preset: {} }, /can only have: presets, overrides\. It has "preset"/],
       [{ presets: ["c4-basics"] }, /"presets" must be an object/],
       [{ overrides: null }, /"overrides" must be an object/],
-      [{ presets: { nope: true } }, /dp has no preset "nope"/],
-      [{ presets: { constructor: true } }, /dp has no preset "constructor"/],
+      [{ presets: { nope: true } }, /dP has no preset "nope"/],
+      [{ presets: { constructor: true } }, /dP has no preset "constructor"/],
       [{ presets: { "c4-basics": null } }, /The preset "c4-basics" is on \(true\) or off \(false\)/],
-      [{ overrides: { nope: { off: true } } }, /dp has no rule "nope"/],
-      [{ overrides: { nope: null } }, /dp has no rule "nope"/],
-      [JSON.parse('{"overrides":{"__proto__":{"off":true}}}'), /dp has no rule "__proto__"/],
+      [{ overrides: { nope: { off: true } } }, /dP has no rule "nope"/],
+      [{ overrides: { nope: null } }, /dP has no rule "nope"/],
+      [JSON.parse('{"overrides":{"__proto__":{"off":true}}}'), /dP has no rule "__proto__"/],
       [{ overrides: { labels: true } }, /The change of "Every line says what flows" must be an object/],
       [{ overrides: { labels: { on: true } } }, /can only have: off, severity, params\. It has "on"/],
       [{ overrides: { labels: { off: "yes" } } }, /must be true, false or null/],

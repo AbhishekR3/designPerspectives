@@ -156,13 +156,13 @@ export class DraftCopies {
 
   /** The folder of a draft's copies, or null when it is not there. `make`: make what is missing. Throws `NoCopy` for a link or a file on the way, and when it cannot be made. */
   private folder(id: string | null, make: boolean): string | null {
-    if (id !== null && !DRAFT_ID_RE.test(id)) throw new NoCopy("the draft has no ID that dp gives");
+    if (id !== null && !DRAFT_ID_RE.test(id)) throw new NoCopy("the draft has no ID that dP gives");
     try {
       return privateFolder(this.root, id === null ? LEVELS : [...LEVELS, id], LEVELS.length - 2, make);
     } catch (e) {
       if (!(e instanceof FolderProblem)) throw e;
       const at = e.rel.split("/").slice(0, LEVELS.length).join("/");
-      throw new NoCopy(e.kind === "plain" ? `${at} must hold plain folders only, not a link or a file` : `dp cannot write ${at} (${e.code})`);
+      throw new NoCopy(e.kind === "plain" ? `${at} must hold plain folders only, not a link or a file` : `dP cannot write ${at} (${e.code})`);
     }
   }
 
@@ -244,7 +244,7 @@ export class DraftCopies {
       return goesOn ? this.goOn(id, dir, last.run, change) : this.begin(id, dir, (newest ?? 0) + 1, change);
     } catch (e) {
       this.tidy(id);
-      throw e instanceof NoCopy ? e : new NoCopy(`dp cannot write ${COPIES_FOLDER} (${codeOf(e)})`);
+      throw e instanceof NoCopy ? e : new NoCopy(`dP cannot write ${COPIES_FOLDER} (${codeOf(e)})`);
     }
   }
 
@@ -395,7 +395,7 @@ function sameRun(last: DraftRun, { by, before }: NewChange): boolean {
 
 /** For a person who looks into the folder without knowing dp. */
 const README = [
-  "dp (designPerspectives) made this folder before a coding agent changed a draft. It holds the draft as it was, so that a person can take out what the agent changed.",
-  "dp does that itself: open the draft and look at what the agent changed. By hand: stop dp, then copy the files of before/ over those in the draft's folder, architecture/drafts/<draft>/. The folder before/base/ is the draft's copy of the main model at that time.",
-  `dp keeps the last ${RUNS_KEPT} of these folders for each draft, and deletes one that is older than ${TRASH_DAYS} days the next time it starts. They go with the draft when it is applied or discarded.`,
+  "dP (designPerspectives) made this folder before a coding agent changed a draft. It holds the draft as it was, so that a person can take out what the agent changed.",
+  "dP does that itself: open the draft and look at what the agent changed. By hand: stop dP, then copy the files of before/ over those in the draft's folder, architecture/drafts/<draft>/. The folder before/base/ is the draft's copy of the main model at that time.",
+  `dP keeps the last ${RUNS_KEPT} of these folders for each draft, and deletes one that is older than ${TRASH_DAYS} days the next time it starts. They go with the draft when it is applied or discarded.`,
 ];

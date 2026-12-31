@@ -204,7 +204,7 @@ test.describe("with the person's own agent", () => {
     await page.getByTestId("bmo-connect-use-handoff").click();
     const warning = page.getByTestId("bmo-call-folder");
     await expect(warning).toHaveText(
-      "A file is written. Writing the files puts the masked call into the folder architecture/import/handoff/bmo, which git ignores. dp removes it when the answer is read.",
+      "A file is written. Writing the files puts the masked call into the folder architecture/import/handoff/bmo, which git ignores. dP removes it when the answer is read.",
     );
     const write = page.getByTestId("bmo-handoff-write");
     expect(await standsBefore(page.getByTestId("bmo-call-observed"), page.getByTestId("bmo-preview"))).toBe(true);

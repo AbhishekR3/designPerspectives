@@ -49,7 +49,7 @@ function besides(idx: Index, systems: Iterable<string>, boxes: Iterable<string>,
 
 /** What a rule about data letters says of a model that has none. `at`: the holders of data that the letters could tell it something about. */
 function noLetters(rule: RuleId, at: readonly string[], who: string, restsOn: RestsOn): ProducerResult {
-  const reason = `dp finds no data letters on the lines of the model, so it does not know who ${who} in it. Choose them in the Data access section of a line.`;
+  const reason = `dP finds no data letters on the lines of the model, so it does not know who ${who} in it. Choose them in the Data access section of a line.`;
   return { rules: [rule], found: [], notRun: at.length ? [{ rules: [rule], reason, restsOn }] : [] };
 }
 
@@ -238,12 +238,12 @@ function severalWriters(idx: Index, facts: AccessFacts | null, from: number): Pr
   const texts = (list: readonly { text: string }[]): string => firstNames(list.map((x) => x.text));
   if (unsure.length)
     says(
-      `${plural(unsure.length, "piece of data is", "pieces of data are")} written over a line of a whole software system, and the model does not say by which of its containers, so dp cannot tell whether several write ${unsure.length === 1 ? "it" : "them"}: ${texts(unsure)}. Draw the line at the container.`,
+      `${plural(unsure.length, "piece of data is", "pieces of data are")} written over a line of a whole software system, and the model does not say by which of its containers, so dP cannot tell whether several write ${unsure.length === 1 ? "it" : "them"}: ${texts(unsure)}. Draw the line at the container.`,
       at(unsure),
     );
   if (silent.length)
     says(
-      `Lines without data letters go to what holds ${plural(silent.length, "piece")} of data, so dp cannot tell whether several containers write ${silent.length === 1 ? "it" : "them"}: ${texts(silent)}. Choose the letters on those lines.`,
+      `Lines without data letters go to what holds ${plural(silent.length, "piece")} of data, so dP cannot tell whether several containers write ${silent.length === 1 ? "it" : "them"}: ${texts(silent)}. Choose the letters on those lines.`,
       at(silent),
     );
   if (unclear.size)
@@ -369,13 +369,13 @@ function sharedDatabase(idx: Index, facts: AccessFacts | null, from: number): Pr
   if (unsure.length)
     open.push({
       rules: [rule],
-      reason: `${plural(unsure.length, "database has", "databases have")} a line at a whole software system, and the model does not say at which of its containers, so dp cannot tell whether several share ${unsure.length === 1 ? "it" : "them"}: ${named(unsure)}. Draw the line at the container.`,
+      reason: `${plural(unsure.length, "database has", "databases have")} a line at a whole software system, and the model does not say at which of its containers, so dP cannot tell whether several share ${unsure.length === 1 ? "it" : "them"}: ${named(unsure)}. Draw the line at the container.`,
       restsOn: restingAround(idx, unsure),
     });
   if (unclear.length)
     open.push({
       rules: [rule],
-      reason: `Several containers use ${named(unclear)}, which ${unclear.length === 1 ? "has" : "have"} the technology of a database but no symbol, so dp cannot tell whether they share a database there. Choose the symbol Database, or the one that fits.`,
+      reason: `Several containers use ${named(unclear)}, which ${unclear.length === 1 ? "has" : "have"} the technology of a database but no symbol, so dP cannot tell whether they share a database there. Choose the symbol Database, or the one that fits.`,
       restsOn: restingAround(idx, unclear),
     });
   return { rules: [rule], found, skipped, notRun: open };
@@ -458,7 +458,7 @@ function sensitiveReaders(idx: Index, facts: AccessFacts | null): ProducerResult
   if (silent.size)
     open.push({
       rules: [rule],
-      reason: `${plural(silent.size, "box holds", "boxes hold")} sensitive data at the end of lines without data letters, so dp does not know who can read it over those: ${namesOf(idx, [...silent])}. Choose the letters on those lines.`,
+      reason: `${plural(silent.size, "box holds", "boxes hold")} sensitive data at the end of lines without data letters, so dP does not know who can read it over those: ${namesOf(idx, [...silent])}. Choose the letters on those lines.`,
       restsOn: (hides) => noneSeen(hides) || noLetterSeen(hides) || aroundSilent(hides),
     });
   const sensitive = facts.columns.filter((c) => c.sensitive).map((c) => c.holderId);
@@ -467,7 +467,7 @@ function sensitiveReaders(idx: Index, facts: AccessFacts | null): ProducerResult
   if (stopped.length)
     open.push({
       rules: [rule],
-      reason: `${plural(stopped.length, "person has", "people have")} a line to a whole software system and to none of its containers, so dp does not see what ${stopped.length === 1 ? "that person" : "they"} can reach inside it: ${namesOf(idx, stopped)}. Draw the line to the container.`,
+      reason: `${plural(stopped.length, "person has", "people have")} a line to a whole software system and to none of its containers, so dP does not see what ${stopped.length === 1 ? "that person" : "they"} can reach inside it: ${namesOf(idx, stopped)}. Draw the line to the container.`,
       // It is said only where there is sensitive data.
       restsOn: (hides) => noDataSeen(hides) || noLetterSeen(hides) || aroundStopped(hides),
     });

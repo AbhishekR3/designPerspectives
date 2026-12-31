@@ -167,7 +167,7 @@ export function PushPanel({
       const maybe = mayBeDone(e);
       const said = changed ? CHANGED : maybe ? maybeText(errorMessage(e)) : errorMessage(e);
       if (maybe) onChanged();
-      if (!open.current) return notify.report(maybe ? said : `dp did not push. ${said}`);
+      if (!open.current) return notify.report(maybe ? said : `dP did not push. ${said}`);
       setFailure({ text: said });
       if (changed) await run();
       else setLook(null);

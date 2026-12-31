@@ -98,7 +98,7 @@ describe("the OK of a person", () => {
 });
 
 describe("who the agent is, and the switch for LLMs", () => {
-  it("refuses a role that is not there, and an agent without a role as soon as a role cannot see something, in dp's own words", async () => {
+  it("refuses a role that is not there, and an agent without a role as soon as a role cannot see something, in dP's own words", async () => {
     const dir = shop().root;
     expect(await ask(deskOf(dir, { as: "nobody" }))).toBe(agentNoRole("nobody"));
     const reader = allow(deskOf(dir, READER));
@@ -184,7 +184,7 @@ describe("a project that changes while the server runs", () => {
     expect(await ask(desk)).toBe(texts.inHubNow(`dp mcp --hub ${above} --as architect`));
   });
 
-  it("that dp cannot open is refused with no folder and nothing of the file, and works when it is put right", async () => {
+  it("that dP cannot open is refused with no folder and nothing of the file, and works when it is put right", async () => {
     const dir = shop().root;
     allow(deskOf(dir));
     const file = path.join(dir, "architecture", "workspace.json");

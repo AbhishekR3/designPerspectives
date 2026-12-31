@@ -44,7 +44,7 @@ describe("storing", () => {
     expect(store.path(up.hash)).toBe(path.join(attachmentsPath(dir), `${up.hash}.png`));
   });
 
-  it("a name in the folder that dp does not give is not an attachment: never listed, counted or served", async () => {
+  it("a name in the folder that dP does not give is not an attachment: never listed, counted or served", async () => {
     const dir = demoDir();
     const folder = attachmentsPath(dir);
     fs.mkdirSync(folder, { recursive: true });
@@ -290,7 +290,7 @@ describe("links and changed files", () => {
     fs.writeFileSync(file, Buffer.concat([PNG, Buffer.from("tampered")]));
     const r = await c.get(`/api/attachments/${up.hash}`);
     expect(r.status).toBe(422);
-    expect(r.json().detail).toMatch(/changed outside dp/);
+    expect(r.json().detail).toMatch(/changed outside dP/);
     // Not a PNG any more: also refused, never served as one.
     fs.writeFileSync(file, "<html><script>alert(1)</script></html>");
     expect((await c.get(`/api/attachments/${up.hash}`)).status).toBe(422);

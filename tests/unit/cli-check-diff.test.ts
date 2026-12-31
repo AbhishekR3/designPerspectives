@@ -332,7 +332,7 @@ describe("dp check: comments", () => {
     expect(none.stdout).toBe("");
   });
 
-  it("a result longer than a pipe holds reaches it whole before dp exits 1, as JSON and as text", () => {
+  it("a result longer than a pipe holds reaches it whole before dP exits 1, as JSON and as text", () => {
     // 2,000 errors, over 128 KB: exiting at once after the write (process.exit) cut the output at the pipe's 64 KB.
     const dir = demoDir();
     const f = path.join(dir, "architecture", "workspace.json");
@@ -539,10 +539,10 @@ describe.skipIf(!hasGit)("dp diff: comments", () => {
     expect(line(dp("diff", dir, "--base", "HEAD~1").stdout)).toMatch(/^Comments: 3 new threads since /);
   });
 
-  it("reads the single comments.json of an earlier dp at the base", async () => {
+  it("reads the single comments.json of an earlier dP at the base", async () => {
     const dir = demoDir();
     const c = client(dir);
-    const t = await say(c, "From an earlier dp");
+    const t = await say(c, "From an earlier dP");
     await ok(c.post(`/api/comments/${t.id}/replies`, { text: "Old reply", author: "Ben" }));
     const stored = JSON.parse(fs.readFileSync(path.join(commentsDir(dir), `${t.id}.json`), "utf-8"));
     // The base commit has the old single file and no thread folder.
@@ -564,7 +564,7 @@ describe.skipIf(!hasGit)("dp diff: comments", () => {
     expect(line(r.stdout)).toMatch(/^Comments: 1 new thread, 1 new reply since /);
   });
 
-  it("files dp cannot read are skipped on either side", async () => {
+  it("files dP cannot read are skipped on either side", async () => {
     const { dir, c } = await repo(async (c, d) => {
       await say(c, "Before");
       unreadable(d, "c-0123456789.json");

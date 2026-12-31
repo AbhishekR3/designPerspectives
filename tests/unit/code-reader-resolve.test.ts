@@ -271,7 +271,7 @@ describe("a small project in every other language with a rule", () => {
     expect(readsImports("a.swift")).toBe(false);
     expect(readsImports("a.md")).toBe(false);
     const s = scan({ "a.swift": "import Foundation", "a.md": "import a" }, ["a.swift", "a.md"]);
-    expect(s.notRead).toEqual([{ file: "a.swift", why: "dp has no import patterns for Swift" }]);
+    expect(s.notRead).toEqual([{ file: "a.swift", why: "dP has no import patterns for Swift" }]);
     expect([...s.read]).toEqual([]);
   });
 });
@@ -604,7 +604,7 @@ describe("between two sets of files", () => {
     expect(between(["c/three.py"], ["d/four.py"])).toBe(null);
   });
 
-  it("undefined when dp cannot know: several matches, a file it cannot read, or a language it has no patterns for", () => {
+  it("undefined when dP cannot know: several matches, a file it cannot read, or a language it has no patterns for", () => {
     expect(between(["c/three.py"], ["q/k/m.py"])).toBe(undefined);
     expect(between(["f/bad.py", "b/two.py"], ["d/four.py"])).toBe(undefined);
     expect(between(["e/five.swift"], ["d/four.py"])).toBe(undefined);
@@ -667,7 +667,7 @@ describe("what a limit leaves out is never told as none", () => {
     expect(between(projects(PROJECT_FILES_MAX), ["a.go"], ["k000/x/x.go"])).toBe(null);
     const many = projects(PROJECT_FILES_MAX + 1);
     expect(between(many, ["a.go"], [`k${pad(PROJECT_FILES_MAX)}/x/x.go`])).toBe(undefined);
-    expect(scan(many, ["a.go"])).toMatchObject({ edges: [], ambiguous: [], partly: [{ file: "a.go", why: "the import in line 2 could lead to more places than dp looks in" }] });
+    expect(scan(many, ["a.go"])).toMatchObject({ edges: [], ambiguous: [], partly: [{ file: "a.go", why: "the import in line 2 could lead to more places than dP looks in" }] });
 
     const folders = (n: number): Texts => Object.fromEntries([["a.kt", "import u.v.One"], ...Array.from({ length: n }, (_, i) => [`k${pad(i)}/u/v/f.kt`, i === n - 1 ? "class One" : ""])]);
     expect(between(folders(TAIL_FOLDERS_MAX), ["a.kt"], [`k${pad(TAIL_FOLDERS_MAX - 1)}/u/v/f.kt`])).toMatchObject({ from: "a.kt", line: 1 });

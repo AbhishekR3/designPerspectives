@@ -50,7 +50,7 @@ export function forAddress(address: string, ...settings: string[]): string[] {
  * for exactly this one would count more than dp's: it could switch off the look at the certificate, or follow a redirect.
  */
 export const noTokenTo = (address: string): string | null =>
-  address.includes("=") ? 'The address has a "=" in it, and there git does not hold to all that dp tells it, so dp hands out no saved token for it. Push with git.' : null;
+  address.includes("=") ? 'The address has a "=" in it, and there git does not hold to all that dP tells it, so dP hands out no saved token for it. Push with git.' : null;
 
 /** Whether git can be given this token: a line break in it would end the line that git reads, and begin another one. */
 export const fitsGit = (token: string): boolean => token !== "" && !/[\p{Cc}\p{Cs}]/u.test(token);
@@ -60,7 +60,7 @@ export const fitsGit = (token: string): boolean => token !== "" && !/[\p{Cc}\p{C
  * settings; a repository that has them could send the token to another place, and no option of dp's switches all of them off.
  */
 const CONNECTS = /^(?:http|credential|url|protocol)\.|^core\.(?:sshcommand|gitproxy|askpass)$|^remote\..*\.(?:proxy.*|pushurl)$/s;
-export const NOT_WITH_THESE_SETTINGS = "This repository has settings of its own for how git connects, so dp does not hand it a token.";
+export const NOT_WITH_THESE_SETTINGS = "This repository has settings of its own for how git connects, so dP does not hand it a token.";
 export const connectsItself = (place: GitPlace): boolean => place.settings.some((s) => ofRepository(s) && CONNECTS.test(s.key));
 
 /** The token in every form in which git, a server or a hook could print it, the longest first. */

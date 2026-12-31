@@ -60,7 +60,7 @@ describe("noticeSeenKey", () => {
     expect(noticeSeenKey("s", "")).toBe(noticeSeenKey("s", null));
   });
   it("is not the key of the recent versions or the lens", () => {
-    expect(noticeSeenKey("s", null)).not.toMatch(/^dp\.(lens|recentVersions)/);
+    expect(noticeSeenKey("s", null)).not.toMatch(/^dP\.(lens|recentVersions)/);
   });
 });
 

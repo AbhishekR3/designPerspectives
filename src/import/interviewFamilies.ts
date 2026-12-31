@@ -199,13 +199,13 @@ const STANDING_GROUP: GroupSpec = { id: "standing", step: 3, title: "What the co
 export const GROUPS: Readonly<Record<"about" | "c1" | "c2" | "choose" | "c3" | "bmo", readonly GroupSpec[]>> = {
   about: [
     { id: "system", step: 1, title: "The system", page: "The system" },
-    { id: "reading", step: 1, title: "What dp reads", page: "What dp reads" },
+    { id: "reading", step: 1, title: "What dP reads", page: "What dP reads" },
   ],
   c1: [
     { id: "systems", step: 2, title: "Outside systems in the code", page: "Which of these does the system use?" },
-    { id: "hosts", step: 2, title: "Addresses dp does not know", page: "What is behind each of these addresses?" },
+    { id: "hosts", step: 2, title: "Addresses dP does not know", page: "What is behind each of these addresses?" },
     { id: "settings", step: 2, title: "Settings that hold an address", page: "What does each of these settings point to?" },
-    { id: "unknown", step: 3, title: "Packages dp does not know", page: "What does each of these packages talk to?" },
+    { id: "unknown", step: 3, title: "Packages dP does not know", page: "What does each of these packages talk to?" },
     { id: "people", step: 3, title: "People", page: "Who are these people, and what do they do with the system?" },
     STANDING_GROUP,
     { id: "calls", step: 3, title: "Calls from outside", page: "Who calls each of these addresses?" },
@@ -231,7 +231,7 @@ export const GROUPS: Readonly<Record<"about" | "c1" | "c2" | "choose" | "c3" | "
   c3: [
     { id: "layers", step: 3, title: "Folders that look like layers", page: "Is each of these sets of folders one component?" },
     { id: "parts", step: 2, title: "Parts inside", page: "Is each of these folders a component?" },
-    { id: "more", step: 3, title: "Parts dp did not find", page: "Parts dp did not find" },
+    { id: "more", step: 3, title: "Parts dP did not find", page: "Parts dP did not find" },
     { id: "lines", step: 2, title: "Lines between the parts", page: "Is each of these a real connection?" },
     { id: "owners", step: 2, title: "Owners", page: "Who owns each of these?" },
     { id: "files", step: 2, title: "Files to open first", page: "Which files should a reader of each of these open first?", rows: true },
@@ -442,7 +442,7 @@ const ABOUT: readonly CardFamily[] = [
   about({
     key: "about:users",
     question: "Who uses it?",
-    why: "Code does not say who is on the other side of the screen. dp asks one question more for each you tick.",
+    why: "Code does not say who is on the other side of the screen. dP asks one question more for each you tick.",
     fields: [],
     choices: [
       {
@@ -509,7 +509,7 @@ const ABOUT: readonly CardFamily[] = [
   about({
     key: "about:depth",
     question: "How much detail do you want first?",
-    why: "You can go deeper later. dp asks only about the levels you pick.",
+    why: "You can go deeper later. dP asks only about the levels you pick.",
     fields: [],
     choices: [
       { key: "c1", label: "People and systems", hint: "One box for your system, and what is around it.", writes: ["intake"] },
@@ -560,8 +560,8 @@ const ABOUT: readonly CardFamily[] = [
   }),
   about({
     key: "about:material",
-    question: "Is there something else dp should know about: decisions, older diagrams, pages about the system?",
-    why: "Add it as a note or a file below. It is kept with the interview, for the next reader and for BMO. dp never uses it as proof of anything.",
+    question: "Is there something else dP should know about: decisions, older diagrams, pages about the system?",
+    why: "Add it as a note or a file below. It is kept with the interview, for the next reader and for BMO. dP never uses it as proof of anything.",
     fields: [],
     choices: [
       { key: "yes", label: "Yes, I added it below", writes: [] },
@@ -572,7 +572,7 @@ const ABOUT: readonly CardFamily[] = [
   about({
     key: "about:closed",
     group: "reading",
-    question: "Is there anything dp and BMO must never open, such as secrets or customer data?",
+    question: "Is there anything dP and BMO must never open, such as secrets or customer data?",
     why: "Files named like secrets are closed already. To take an entry away again, use Advanced on the Import page.",
     fields: [],
     choices: [
@@ -588,8 +588,8 @@ const ABOUT: readonly CardFamily[] = [
   about({
     key: "about:folders",
     group: "reading",
-    question: "dp kept these folders out of the components because of their names. Is that right?",
-    why: "Tests, documents and examples are usually not parts of the system. dp still reads what is in them.",
+    question: "dP kept these folders out of the components because of their names. Is that right?",
+    why: "Tests, documents and examples are usually not parts of the system. dP still reads what is in them.",
     fields: [
       {
         key: "folders",
@@ -610,8 +610,8 @@ const ABOUT: readonly CardFamily[] = [
   about({
     key: "about:exclude",
     group: "reading",
-    question: "Is there a folder dp should leave out completely?",
-    why: "For example an old copy, or someone else's code. dp then neither reads nor counts it. To take an entry away again, use Advanced on the Import page.",
+    question: "Is there a folder dP should leave out completely?",
+    why: "For example an old copy, or someone else's code. dP then neither reads nor counts it. To take an entry away again, use Advanced on the Import page.",
     fields: [],
     choices: [
       { key: "no", label: "No", writes: [] },
@@ -675,7 +675,7 @@ const C1: readonly CardFamily[] = [
     variants: {
       only: {
         question: "What is behind the address {name}?",
-        why: "It is in {file}, and dp does not know it.",
+        why: "It is in {file}, and dP does not know it.",
         choices: ["system", "team", "part", "no"],
       },
     },
@@ -696,7 +696,7 @@ const C1: readonly CardFamily[] = [
     variants: {
       only: {
         question: "What does the setting {name} point to?",
-        why: "It is in {file}. Its name ends like an address, and dp keeps no value of a setting.",
+        why: "It is in {file}. Its name ends like an address, and dP keeps no value of a setting.",
         choices: ["system", "team", "part", "no"],
       },
     },
@@ -716,13 +716,13 @@ const C1: readonly CardFamily[] = [
     // `repository` also for the root ".". {packages} ("6 packages") {name} (the root folder) {more} (" Not shown: 12 more.", or "")
     variants: {
       folder: {
-        question: "{name} uses packages dp does not know. Which of them talk to a service outside this system?",
-        why: "dp knows a fixed list of services. Not on it: {packages}. Most packages are libraries: leave those unticked.{more}",
+        question: "{name} uses packages dP does not know. Which of them talk to a service outside this system?",
+        why: "dP knows a fixed list of services. Not on it: {packages}. Most packages are libraries: leave those unticked.{more}",
         choices: ["some", "none"],
       },
       repository: {
-        question: "The code uses packages dp does not know. Which of them talk to a service outside this system?",
-        why: "dp knows a fixed list of services. Not on it: {packages}. Most packages are libraries: leave those unticked.{more}",
+        question: "The code uses packages dP does not know. Which of them talk to a service outside this system?",
+        why: "dP knows a fixed list of services. Not on it: {packages}. Most packages are libraries: leave those unticked.{more}",
         choices: ["some", "none"],
       },
     },
@@ -966,7 +966,7 @@ const C2: readonly CardFamily[] = [
     variants: {
       plain: {
         question: "Is {name} a part you deploy on its own?",
-        why: "dp found it in {file}. It would become a container.",
+        why: "dP found it in {file}. It would become a container.",
         choices: ["yes", "rename", "library", "same"],
         labels: { library: "No, it is not a part of its own" },
       },
@@ -978,7 +978,7 @@ const C2: readonly CardFamily[] = [
       },
       twin: {
         question: "{name} has the same folder as {other}. Are they the same part?",
-        why: "dp found {name} in {file}.",
+        why: "dP found {name} in {file}.",
         choices: ["same", "yes", "library"],
         labels: { same: "The same part", yes: "Two parts" },
         fieldsOn: "yes",
@@ -1018,8 +1018,8 @@ const C2: readonly CardFamily[] = [
     // {files} (source files)
     variants: {
       only: {
-        question: "dp found no file that says how this code is run. What is it?",
-        why: "dp sees {files}, and no build file, compose file or package that says what is started. So it cannot tell the parts apart.",
+        question: "dP found no file that says how this code is run. What is it?",
+        why: "dP sees {files}, and no build file, compose file or package that says what is started. So it cannot tell the parts apart.",
         choices: ["one", "several", "library"],
       },
     },
@@ -1046,7 +1046,7 @@ const C2: readonly CardFamily[] = [
           },
         ],
       },
-      { key: "library", label: "A library that other code uses", hint: "dp adds it as one box, so that you can still look inside.", writes: ["object"], fields: [NAME, TECHNOLOGY, DESCRIPTION] },
+      { key: "library", label: "A library that other code uses", hint: "dP adds it as one box, so that you can still look inside.", writes: ["object"], fields: [NAME, TECHNOLOGY, DESCRIPTION] },
     ],
     checklist: true,
     compare: "of",
@@ -1075,7 +1075,7 @@ const C2: readonly CardFamily[] = [
       // part is `CardProposal.on`, and what that one's code paths cover already is settled by the answer alone.
       package: {
         question: "{name} has its own build file inside {other}. What is it?",
-        why: "dp found {file}, and nothing there says that it runs on its own. Until you say so, it counts as a piece of {other}.",
+        why: "dP found {file}, and nothing there says that it runs on its own. Until you say so, it counts as a piece of {other}.",
         choices: ["part", "own", "no"],
         labels: { part: "A piece of {other}" },
       },
@@ -1156,13 +1156,13 @@ const C2: readonly CardFamily[] = [
     variants: {
       only: {
         question: "Which parts talk to {name}?",
-        why: "The model has a line between the system and {name}, but not which part it is. A part is ticked already when dp found a sign of {name} in its files.",
+        why: "The model has a line between the system and {name}, but not which part it is. A part is ticked already when dP found a sign of {name} in its files.",
         choices: ["parts", "none"],
       },
       // `c2:line` cards ask which parts talk to it, and the model has a line from it as well: only that direction is asked here.
       calls: {
         question: "Which parts does {name} call, or send something to?",
-        why: "The model has a line from {name} to the system, but not which part takes it. A part is ticked already when dp found a sign of {name} in its files.",
+        why: "The model has a line from {name} to the system, but not which part takes it. A part is ticked already when dP found a sign of {name} in its files.",
         choices: ["parts", "none"],
         labels: { parts: "It calls these parts", none: "It calls none of them directly" },
       },
@@ -1198,7 +1198,7 @@ const C3: readonly CardFamily[] = [
     variants: {
       only: {
         question: "Which containers do you want to look inside?",
-        why: "dp asks about the parts of each one you tick, one container at a time. You can tick more later.",
+        why: "dP asks about the parts of each one you tick, one container at a time. You can tick more later.",
         choices: ["set", "none"],
       },
     },
@@ -1267,7 +1267,7 @@ const C3: readonly CardFamily[] = [
     variants: {
       only: {
         question: "Is {name} a part of its own in {container}?",
-        why: "The folder {folder} has {files}{more}. dp takes each such folder for a part.",
+        why: "The folder {folder} has {files}{more}. dP takes each such folder for a part.",
         choices: ["yes", "rename", "part", "no"],
       },
     },
@@ -1296,7 +1296,7 @@ const C3: readonly CardFamily[] = [
     basis: "approximate",
     backed: "always",
     // {a} {b} {imports} ("2 imports": a file that imports two files of the folder counts twice) {file} (the first)
-    variants: { only: { question: "Does {a} call {b}?", why: "dp reads imports by their pattern. It found {imports} of {b} in {a}, first in {file}.", choices: ["yes", "no", "turn"] } },
+    variants: { only: { question: "Does {a} call {b}?", why: "dP reads imports by their pattern. It found {imports} of {b} in {a}, first in {file}.", choices: ["yes", "no", "turn"] } },
     fields: [LABEL],
     choices: LINE_CHOICES,
     checklist: true,
@@ -1397,8 +1397,8 @@ const ANY: readonly CardFamily[] = [
 ];
 
 /** dp did not find it, so there is nothing of the code behind the proposal. */
-const NOT_DPS = "dp did not find this itself. BMO can be wrong, so check it first.";
-const UNSURE = "BMO is not sure about this one, and dp did not find it itself. Check it first.";
+const NOT_DPS = "dP did not find this itself. BMO can be wrong, so check it first.";
+const UNSURE = "BMO is not sure about this one, and dP did not find it itself. Check it first.";
 /** Nothing of BMO's stays with a "No" or an "I don't know": interview.json is in git. */
 const ANSWERED = 'You answered this before. To see again what BMO said, pick "Not answered" and save.';
 

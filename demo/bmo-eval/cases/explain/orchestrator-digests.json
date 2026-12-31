@@ -1,7 +1,7 @@
 {
   "id": "orchestrator-digests",
   "task": "explain",
-  "about": "A component with the digests of the parts beside it. dp's digests say what the neighbours define, and their code is not sent: a good answer cites the digest for it, and never a file that only a digest names.",
+  "about": "A component with the digests of the parts beside it. dP's digests say what the neighbours define, and their code is not sent: a good answer cites the digest for it, and never a file that only a digest names.",
   "selectors": {
     "element": "payment-orchestrator",
     "lens": "engineer"

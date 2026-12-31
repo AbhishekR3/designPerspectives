@@ -127,7 +127,7 @@ describe("taking out what an agent changed", () => {
     }
   });
 
-  it("each one, whatever people did since: it is out, or dp says why not, and nothing of theirs is lost but what hangs on it", () => {
+  it("each one, whatever people did since: it is out, or dP says why not, and nothing of theirs is lost but what hangs on it", () => {
     let [done, refused] = [0, 0];
     for (const seed of cases) {
       const { run, now, keys } = story(seed, 1 + (seed % 7));

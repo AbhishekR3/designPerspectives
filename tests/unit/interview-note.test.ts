@@ -112,7 +112,7 @@ describe("the texts a person typed", () => {
     expect(typed(s)).toEqual(["Shop", "Sells tea to people who like tea.", "New developers", "Orders team", "two small machines", "tin", "A box of tea", "shop-app: the mobile app"]);
   });
 
-  it("are not the ones a person only took from dp or the repository", () => {
+  it("are not the ones a person only took from dP or the repository", () => {
     const s = shop({ intake: (i) => ((i.system.purpose = "Sells tea to people who like tea."), (i.runtime = "Only on a laptop or desktop")) });
     answers(s, { "about:purpose": { choice: "set", taken: { purpose: "scan" }, by: "Ann", at: NOW } });
     expect(typed(s)).toEqual(["Shop"]);
@@ -130,7 +130,7 @@ describe("the texts a person typed", () => {
     expect(typed(s)).toEqual(["Shop"]);
   });
 
-  it("are none of the intake while the answers cannot be read: dp cannot tell which of them were typed", () => {
+  it("are none of the intake while the answers cannot be read: dP cannot tell which of them were typed", () => {
     const s = shop({ intake: (i) => (i.system.purpose = "Sells tea to people who like tea.") });
     fs.writeFileSync(interviewPath(s.dir), "{ not json");
     expect(typed(s)).toEqual([]);

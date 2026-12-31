@@ -34,7 +34,7 @@ afterEach(() => {
 });
 
 const CANCELLED = "The export was ended before it was ready.";
-const BUSY = "dp is making an export at the moment, and makes one at a time. Try again when that one is ready.";
+const BUSY = "dP is making an export at the moment, and makes one at a time. Try again when that one is ready.";
 const alive = (pid: number): boolean => {
   try {
     process.kill(pid, 0);
@@ -46,7 +46,7 @@ const alive = (pid: number): boolean => {
 const handlers = (): number[] => ["exit", "SIGINT", "SIGTERM", "SIGHUP"].map((e) => process.listenerCount(e));
 
 describe("nothing is left of an export", () => {
-  it("while it waits there is one folder, and after the download none; dp waits for no end any more then", async () => {
+  it("while it waits there is one folder, and after the download none; dP waits for no end any more then", async () => {
     const { dir } = await smallProject();
     const c = served(dir);
     const before = handlers();
@@ -100,7 +100,7 @@ describe("nothing is left of an export", () => {
     }
   });
 
-  it("nor of a version without a model, which only the process finds out, nor when dp cannot make the folder", async () => {
+  it("nor of a version without a model, which only the process finds out, nor when dP cannot make the folder", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { dir } = await smallProject();
     fs.renameSync(path.join(dir, "architecture"), path.join(dir, "kept"));
@@ -183,7 +183,7 @@ describe("the page that asked goes away", () => {
 });
 
 describe("one export at a time", () => {
-  it("a second request while one is made is told so, and the first goes on; dp answers other requests meanwhile", async () => {
+  it("a second request while one is made is told so, and the first goes on; dP answers other requests meanwhile", async () => {
     const { dir } = await smallProject();
     const c = served(dir);
     let [begun, goOn] = [() => {}, () => {}];
@@ -248,7 +248,7 @@ describe("Cancel, and a new one at once", () => {
   }
   const soon = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
-  it("the new request can be here before dp hears that the person left the old one: it waits, and the page is made", async () => {
+  it("the new request can be here before dP hears that the person left the old one: it waits, and the page is made", async () => {
     const { dir } = await smallProject();
     const c = served(dir);
     const before = handlers();
@@ -296,7 +296,7 @@ describe("Cancel, and a new one at once", () => {
     expect([tmp.left(), handlers()]).toEqual([[], before]);
   });
 
-  it("two that wait for the same end: one of them is made, and the other is told that dp makes one at a time", async () => {
+  it("two that wait for the same end: one of them is made, and the other is told that dP makes one at a time", async () => {
     const { dir } = await smallProject();
     const c = served(dir);
     const held = hold(2);

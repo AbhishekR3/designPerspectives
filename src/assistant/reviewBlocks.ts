@@ -169,7 +169,7 @@ function cutAtLine(s: string, max: number): { text: string; cut: boolean } {
 }
 
 /** The line that ties an entry to the findings block: the titles of dp's rules for it. */
-const checkedBy = (rules: readonly RuleId[]): string[] => (rules.length ? [`dp's own check for it: ${rules.map((r) => q(ruleDef(r).title)).join(", ")}`] : []);
+const checkedBy = (rules: readonly RuleId[]): string[] => (rules.length ? [`dP's own check for it: ${rules.map((r) => q(ruleDef(r).title)).join(", ")}`] : []);
 
 const TO_CHECK = { block: "to-check" as const, reason: "budget: only the first part of it is sent", cut: true };
 
@@ -267,7 +267,7 @@ export function characteristicsItem(idx: Index, id: string, defs: readonly Chara
 
 // ------------------------------------------------------------------ what dp computed
 
-export const FINDINGS_HEAD = "What dp's own checks found in this part, by fixed rules, from the model alone (cite the objects by their IDs):";
+export const FINDINGS_HEAD = "What dP's own checks found in this part, by fixed rules, from the model alone (cite the objects by their IDs):";
 const NAMED_MAX = 12;
 /** Of these a prompt has only the title of the rule: their own titles name what is sensitive. */
 export const NAMELESS: ReadonlySet<string> = new Set<RuleId>(["security/unencrypted-sensitive", "data/sensitive-delete", "data/sensitive-readers"]);
@@ -300,15 +300,15 @@ export function findingItems(run: ReviewRun, scope: ReviewScope): PackItem[] {
       const outside = isOutside(f) ? " (about something outside this part)" : "";
       return {
         ...modelItem(`finding:${f.id}`, `a finding of ${q(rule.title)}`, oneRow(`- ${title}found by the check ${q(rule.title)}${about}${outside}${off}`)),
-        group: { one: "finding", of: "of dp's checks" },
+        group: { one: "finding", of: "of dP's checks" },
         rank: rule.gap ? 1 : 0,
       };
     });
-  return items.length ? items : [plainItem("finding:none", "the word of dp's checks", "- Nothing open. That says nothing about what dp has no check for.")];
+  return items.length ? items : [plainItem("finding:none", "the word of dP's checks", "- Nothing open. That says nothing about what dP has no check for.")];
 }
 
 export const COUPLING_HEAD =
-  "Figures dp counted from the lines of the model, for each box on the diagram where it is one of the parts. Ca: how many others have a line to it. Ce: how many others it has a line to. Instability: Ce divided by the sum of both, from 0 (others depend on it) to 1 (nothing depends on it). Neither end is good or bad in itself.";
+  "Figures dP counted from the lines of the model, for each box on the diagram where it is one of the parts. Ca: how many others have a line to it. Ce: how many others it has a line to. Instability: Ce divided by the sum of both, from 0 (others depend on it) to 1 (nothing depends on it). Neither end is good or bad in itself.";
 
 /** Ca, Ce, instability and the loops of the boxes in the scope. With a small budget those with the most lines stay. */
 export function couplingItems(idx: Index, measured: Pick<MeasuredModel, "levels">, scope: ReviewScope): PackItem[] {

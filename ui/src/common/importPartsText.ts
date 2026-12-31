@@ -49,7 +49,7 @@ export function coversWords(t: Pick<BmoConversationTurn, "split" | "state">): st
   const covers = t.split?.covers;
   if (!covers) return null;
   if (covers.length) return `Covers ${covers.map((c) => c.name).join(", ")}`;
-  return t.state === "answered" ? "Covers nothing that the scan finds now. Its answer counts." : "Covers what belongs to nothing dp found, such as a README.";
+  return t.state === "answered" ? "Covers nothing that the scan finds now. Its answer counts." : "Covers what belongs to nothing dP found, such as a README.";
 }
 
 export function partStateWords(t: Pick<BmoConversationTurn, "state" | "problem">): string {

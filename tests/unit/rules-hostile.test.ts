@@ -25,7 +25,7 @@ const scFile = (dir: string): string => path.join(dir, "architecture", "designpe
 const draftFile = (dir: string, id: string): string => path.join(dir, "architecture", "drafts", id, "designperspectives.json");
 const hasGit = spawnSync("git", ["--version"]).status === 0;
 /** What dp says of names it does not know. */
-const UNKNOWN = "this version of dp does not know";
+const UNKNOWN = "this version of dP does not know";
 
 /** Put this text into a sidecar file as its rules; the rest is written as dp writes it. */
 function putBlock(file: string, rules: string): void {
@@ -87,7 +87,7 @@ const BLOCKS: [block: string, basics: boolean, unknown: string[]][] = [
 const texts = BLOCKS.map(([b]) => b);
 
 describe("a block that is odd or hostile", () => {
-  it("never stops the state, the findings or dp check; what fits counts, and what dp does not know is said once in each", async () => {
+  it("never stops the state, the findings or dp check; what fits counts, and what dP does not know is said once in each", async () => {
     for (const [block, basics, unknown] of BLOCKS) {
       const dir = project(block);
       const before = fs.readFileSync(scFile(dir), "utf-8");
@@ -195,10 +195,10 @@ describe("a change of one rule or preset", () => {
   const LABELS_OFF = { overrides: { labels: { off: true } } };
   /** A part of the block that this dp cannot read, the change of something else, and the part that has to be there after it. */
   const lost: [string, string, Json, string][] = [
-    ["a preset that a newer dp wrote as an object", '{"presets":["c4-basics",{"id":"structure","level":2}]}', LABELS_OFF, '{"id":"structure","level":2}'],
+    ["a preset that a newer dP wrote as an object", '{"presets":["c4-basics",{"id":"structure","level":2}]}', LABELS_OFF, '{"id":"structure","level":2}'],
     ["presets that are not a list", '{"presets":{"c4-basics":{"level":2}}}', LABELS_OFF, '{"c4-basics":{"level":2}}'],
     ["changes of rules that are a list", '{"overrides":[{"rule":"technology","off":true}]}', { presets: { "c4-basics": false } }, '{"rule":"technology","off":true}'],
-    ["a rule of a newer dp with nothing in it yet", '{"overrides":{"newer/rule":{}}}', LABELS_OFF, '"newer/rule"'],
+    ["a rule of a newer dP with nothing in it yet", '{"overrides":{"newer/rule":{}}}', LABELS_OFF, '"newer/rule"'],
   ];
   it.each(lost)("does not lose %s", (_, block, change, part) => {
     const sc = parseSidecar(`{"version":1,"rules":${block}}`);
@@ -209,7 +209,7 @@ describe("a change of one rule or preset", () => {
 
 describe("what dp diff and the list of changes say", () => {
   // As the comment of `rulesChanges` has it: what cannot be said in words is "Other data", of its rule or of the settings.
-  it("a part of the block that dp does not know changed too, beside a rule or a preset that it names", () => {
+  it("a part of the block that dP does not know changed too, beside a rule or a preset that it names", () => {
     const before = model('{"overrides":{"labels":{"off":true}},"profile":{"strict":true}}');
     for (const after of ['{"overrides":{"labels":{"severity":"error"}}}', '{"presets":[],"overrides":{"labels":{"off":true}},"profile":{"strict":false}}']) {
       const { settings } = diffModels(before, model(after), "base");

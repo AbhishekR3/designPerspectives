@@ -154,9 +154,9 @@ describe("checkPaste", () => {
       return r.ok ? "" : replyProblemText(r);
     };
     expect(of('{"schemaVersion": 1, "objects": [')).toBe("The reply looks cut off: it ends at line 1 with brackets still open.");
-    expect(of("```json\n{}\n```\nor\n```json\n{}\n```")).toBe("The reply has 2 separate JSON blocks, and dp cannot tell which one is the answer.");
+    expect(of("```json\n{}\n```\nor\n```json\n{}\n```")).toBe("The reply has 2 separate JSON blocks, and dP cannot tell which one is the answer.");
     expect(of(" ")).toBe("The reply is empty.");
-    expect(of("x".repeat(3 * 1024 * 1024))).toMatch(/^The reply is over \d+ KB, more than dp reads\.$/);
+    expect(of("x".repeat(3 * 1024 * 1024))).toMatch(/^The reply is over \d+ KB, more than dP reads\.$/);
     // A line of the reply is quoted as it is.
     expect(of('{"a": Your reply, Say to the chat app: "no"}')).toBe('The JSON in the reply is not valid: line 1, column 7 ({"a": Your reply, Say to the chat app: "no"}).');
   });
@@ -193,7 +193,7 @@ describe("POST /api/bmo/handoff/result with a pasted reply", () => {
     expect(j.problem).toBe(problem);
     expect(j.errors).toHaveLength(1);
     expect(j.errors[0].message).toBe(j.detail);
-    expect(j.pasteBack).toMatch(problem === "empty" ? /^Send the answer as one fenced/ : /^dp could not use your answer/);
+    expect(j.pasteBack).toMatch(problem === "empty" ? /^Send the answer as one fenced/ : /^dP could not use your answer/);
   });
 
   it("prose around a valid block is accepted", async () => {

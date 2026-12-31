@@ -98,7 +98,7 @@ describe("the record", () => {
     expect(joinedFingerprint([a, b])).toBe(joinedFingerprint([b, a]));
   });
 
-  it("is refused with a reason, and never throws, when it is not as dp writes it", () => {
+  it("is refused with a reason, and never throws, when it is not as dP writes it", () => {
     expect(parseRecord("{ not json")).toEqual({ problem: "broken" });
     expect(parseRecord("[".repeat(200_000))).toEqual({ problem: "broken" });
     expect(broken((r) => (r.schemaVersion = 2))).toEqual({ problem: "newer" });
@@ -112,7 +112,7 @@ describe("the record", () => {
     expect(parseRecord(recordText(makeRecord(input())).replace('"languages"', '"__proto__": {}, "languages"'))).toEqual({ problem: "broken" });
   });
 
-  it("names the endings of files dp does not know, and takes nothing else for one", () => {
+  it("names the endings of files dP does not know, and takes nothing else for one", () => {
     const text = recordText(
       makeRecord(
         input({

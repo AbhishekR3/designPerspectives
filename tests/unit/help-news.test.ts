@@ -12,7 +12,7 @@ import { client, Client, demoDir, ok, testPassword, tmpDir, writeTestUsers } fro
 
 const CHANGELOG = "docs/CHANGELOG.md";
 /** The help of a dp whose list of changes is this text. */
-const corpusOf = (changelog: string | null, readme = "# dp\nA tool.\n"): HelpSection[] => buildCorpus((f) => (f === CHANGELOG ? changelog : f === "README.md" ? readme : null), []);
+const corpusOf = (changelog: string | null, readme = "# dP\nA tool.\n"): HelpSection[] => buildCorpus((f) => (f === CHANGELOG ? changelog : f === "README.md" ? readme : null), []);
 
 const LIST = `# Changelog
 
@@ -71,7 +71,7 @@ describe("what the changelog says of a version", () => {
 
   it("is nothing where there is no version: no list, an empty one, one without a version, and a version named in another file", () => {
     for (const none of [null, "", "# Changelog\nNothing yet.\n", "# Changelog\n## Unreleased\n### Added\n- Soon.\n"]) expect(newsOf(corpusOf(none), "1.0.0"), String(none)).toBeNull();
-    expect(newsOf(corpusOf(null, "# dp\n## [1.0.0] - March - 05 - 2027\n### Added\n- Not a list of changes.\n"), "1.0.0")).toBeNull();
+    expect(newsOf(corpusOf(null, "# dP\n## [1.0.0] - March - 05 - 2027\n### Added\n- Not a list of changes.\n"), "1.0.0")).toBeNull();
     expect(newsOf([], "1.0.0")).toBeNull();
   });
 });
@@ -143,7 +143,7 @@ describe("GET /api/help/news", () => {
     expect(await ok((await hub.as("viewer", testPassword("viewer"))).get("/api/help/news"))).toEqual(expected);
   });
 
-  describe("in a dp without a list", () => {
+  describe("in a dP without a list", () => {
     afterEach(() => {
       vi.restoreAllMocks();
       vi.resetModules();
@@ -160,7 +160,7 @@ describe("GET /api/help/news", () => {
       const c = new Client("", {}, createApp(demoDir()) as Client["app"]);
       const r = await c.get("/api/help/news");
       expect(r.status).toBe(404);
-      expect(r.json().detail).toBe("This dp has no list of what is new in it.");
+      expect(r.json().detail).toBe("This dP has no list of what is new in it.");
       await ok(c.get("/api/help/search?q=draft")); // the rest of the help is there
     });
   });

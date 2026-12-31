@@ -319,7 +319,7 @@ test.describe("the import page", () => {
     expect(other.status, await other.text()).toBe(200);
     await page.getByTestId("bring-handoff-result-text").fill(json(importFile()));
     await page.getByTestId("bring-handoff-read").click();
-    await expect(page.getByTestId("bring-handoff-problems-detail")).toHaveText("The last prompt dp wrote was for the labels. Press “Write the prompt” here, then paste this answer again.");
+    await expect(page.getByTestId("bring-handoff-problems-detail")).toHaveText("The last prompt dP wrote was for the labels. Press “Write the prompt” here, then paste this answer again.");
     await expect(page.getByTestId("bring-handoff-problems-copy")).toHaveCount(0);
     await expect(page.getByTestId("bring-handoff-result-text")).toHaveValue(json(importFile()));
     expect((await mainIds(server)).drafts).toHaveLength(0);

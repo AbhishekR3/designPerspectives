@@ -555,7 +555,7 @@ describe("scan: caps and confinement", () => {
     expect(ids(ev, "c4")).toContain("source-file:big.py:big.py");
     expect(ids(ev, "c4")).not.toContain("source-file:bin.py:bin.py");
   });
-  it("says the true size of a file over the limit, also where dp reads only its start or cannot ask for the size", () => {
+  it("says the true size of a file over the limit, also where dP reads only its start or cannot ask for the size", () => {
     const dir = repo({
       // 3,000,042 bytes: a read gives the first 1,000,000 characters.
       "big.ts": "x".repeat(3_000_042),

@@ -119,7 +119,7 @@ const NESTED = FIELDS.flatMap(([op, name, s, on]): [string, string, Schema, (val
   s.items?.properties ? [[op, name, s.items, (value) => on([value])]] : s.type === "object" && s.properties && name !== "set" ? [[op, name, s, on]] : [],
 );
 
-describe("what the tool says of its operations is what dp's reader takes", () => {
+describe("what the tool says of its operations is what dP's reader takes", () => {
   it("has each operation of the reader and no other", () => {
     expect([...VARIANTS.keys()]).toEqual(Object.keys(LEAST));
     const said = wrongWith({ op: "move" });
@@ -219,7 +219,7 @@ describe("a proposal", () => {
     expect(said).toBe(
       `A new draft has these changes.
 
-Nothing of it is in the main model. A person looks at the draft in dp, and applies it or takes single changes out.
+Nothing of it is in the main model. A person looks at the draft in dP, and applies it or takes single changes out.
 
 The version of the draft is \`${await versionOf(person, "payments")}\`. To change something in it, call \`propose_draft\` with \`draft\` and this \`version\`.
 
@@ -271,7 +271,7 @@ Flow "Buy" loses 1 of its 5 steps (5)
 Relationship The payments → The bank: payments to bank
 ${FENCE}
 
-Flow steps cannot be changed with this tool: a person has to add them in dp, so name each flow of this list to the person.
+Flow steps cannot be changed with this tool: a person has to add them in dP, so name each flow of this list to the person.
 `,
     );
     expect(moved).toMatch(/^\nIt has 5 steps for the code now, and had 0 before\. Changes of the model alone are listed too\.\n/);
@@ -436,7 +436,7 @@ const WRONG: [string, unknown, RegExp][] = [
   ["a name that is taken", [...LEDGER, element("container", "The web", "shop")], /^Operation 3 \(add_element "The web"\): .*The web/m],
   ["an ID that is not there", [...LEDGER, change("nowhere", { owner: "x" })], /^Operation 3 \(change "nowhere"\): .*nowhere/m],
   ["a technology of the wrong type", [...LEDGER, change("web", { technology: 5 })], /^Operation 3 \(change "web"\): "set": "technology" must be a list, not a number\./m],
-  ["an operation that dp does not have", [...LEDGER, { op: "move", id: "web" }], /^Operation 3 \(move "web"\): "op" must be one of add_element, .*no moves, flows, decisions or settings\./m],
+  ["an operation that dP does not have", [...LEDGER, { op: "move", id: "web" }], /^Operation 3 \(move "web"\): "op" must be one of add_element, .*no moves, flows, decisions or settings\./m],
   ["several mistakes", [change("web", { colour: 1 }), change("web", { cost: 1 })], /^2 problems in the list of operations\. Nothing was changed\.\n- Operation 1 .*\n- Operation 2 /m],
   ["too many", Array.from({ length: BATCH_MAX + 1 }, () => change("web", { owner: "x" })), /^At most 500 operations at once; this list has 501\. Send the rest as a list of its own\./m],
   ["none", [], /^The list of operations is empty\. Give at least one\./m],
@@ -444,7 +444,7 @@ const WRONG: [string, unknown, RegExp][] = [
   ["null", null, /^The operations must be a list, such as /m],
 ];
 
-describe("what dp does not take changes nothing, and is said so that it can be put right", () => {
+describe("what dP does not take changes nothing, and is said so that it can be put right", () => {
   it.each(WRONG)("in the list: %s", async (_what, operations, says) => {
     const { dir, propose, person } = atShop();
     const id = await newDraft(person);
@@ -563,7 +563,7 @@ describe("who may propose", () => {
       null,
     );
     // Another role than the one that a person said yes to: they are asked again.
-    await refusedAll(dir, propose, person, /^This agent was allowed to use this project of dp, but that no longer holds: /);
+    await refusedAll(dir, propose, person, /^This agent was allowed to use this project of dP, but that no longer holds: /);
     allow(desk);
     const r = await propose({ title: "New", operations: LEDGER });
     expect(r.isError, r.text).toBe(false);
@@ -594,7 +594,7 @@ describe("who may propose", () => {
     const desk = deskOf(at.dir, EVERY);
     const { call } = app(desk);
     const propose = (args: object): Promise<ToolAnswer> => call("propose_draft", args);
-    await refusedAll(at.dir, propose, at.person, /^Nobody has allowed this agent to use this project of dp on this computer yet\. /);
+    await refusedAll(at.dir, propose, at.person, /^Nobody has allowed this agent to use this project of dP on this computer yet\. /);
     allow(desk);
     setLlm(at.dir, false);
     await refusedAll(at.dir, propose, at.person, /^LLM use is off/);
@@ -643,7 +643,7 @@ describe("who may propose", () => {
 // ------------------------------------------------------------------ stopped, or broken
 
 describe("a change that is stopped or fails", () => {
-  it("is not made when the call was taken back before dp got it, and is made whole when that was later", async () => {
+  it("is not made when the call was taken back before dP got it, and is made whole when that was later", async () => {
     const { dir, desk, person } = atShop();
     const before = filesOf(dir);
     const asked = { title: "New", operations: LEDGER };
@@ -672,7 +672,7 @@ describe("a change that is stopped or fails", () => {
     expect(await versionOf(person, "new")).toBe(versionIn({ text, isError: false }));
   });
 
-  it("leaves everything as it was when dp cannot write it, and does not promise that", async () => {
+  it("leaves everything as it was when dP cannot write it, and does not promise that", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { dir, propose } = atShop();
     const before = filesOf(dir);

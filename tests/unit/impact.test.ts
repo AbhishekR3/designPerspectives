@@ -183,7 +183,7 @@ describe("an API", () => {
     }
   });
 
-  test("a kind that this dp does not know, and an entry it cannot use, have no users", () => {
+  test("a kind that this dP does not know, and an entry it cannot use, have no users", () => {
     const [c, ...more] = indexOf({ containers: boxes("web", "api"), lines: [call("web", "api", ["GET /orders"], { kind: "grpc", file: "a.proto" }, { kind: "openapi" })] }).contracts();
     expect(more).toEqual([]);
     expect(c).toMatchObject({ producers: [], users: [], cannotTell: [] });
@@ -260,7 +260,7 @@ describe("messages and data", () => {
     expect([c.data, c.cannotTell]).toEqual([[], []]);
   });
 
-  test("no letters, to a queue or to what holds data: dp cannot tell who reads it", () => {
+  test("no letters, to a queue or to what holds data: dP cannot tell who reads it", () => {
     for (const holder of [bus("orders"), box("bus", { archType: "queue" }), store("bus", "database", ["orders"])]) {
       const c = only({ containers: [...boxes("api"), holder], lines: [call("api", "bus", [], MESSAGE)] });
       expect(c.users).toEqual([]);
@@ -308,7 +308,7 @@ describe("messages and data", () => {
   });
 });
 
-test("a line that somebody may not see changes nothing in what they are told dp cannot tell", () => {
+test("a line that somebody may not see changes nothing in what they are told dP cannot tell", () => {
   const seenWithout = (hidden: string, parts: Parts): string[][] => {
     const idx = buildIndex(model(parts));
     return [new ImpactIndex(idx, readFile, heldFacts(idx)), new ImpactIndex(idx, readFile, heldFacts(idx), { isHidden: (line) => line === hidden })].map((i) => i.contracts()[0]!.cannotTell);
@@ -320,7 +320,7 @@ test("a line that somebody may not see changes nothing in what they are told dp 
   expect(seenWithout("hidden--bus", { containers, lines: topic })).toEqual([[], ["job--bus"]]);
 });
 
-test("a hidden part that holds data does not make its container one of which dp cannot tell", () => {
+test("a hidden part that holds data does not make its container one of which dP cannot tell", () => {
   const idx = buildIndex(
     model({ containers: [...boxes("api"), box("store", {}, { components: [box("vault", { data: [{ name: "keys", kind: "table" }] })] })], lines: [line("api", "store", {}, {}, contract(MESSAGE))] }),
   );
@@ -393,7 +393,7 @@ describe("consumersToTell", () => {
     expect(tell(before, shop(web("GET /a"), app("GET /a")))).toEqual([]);
   });
 
-  test("a row names the producer and each consumer, and counts what dp cannot tell", () => {
+  test("a row names the producer and each consumer, and counts what dP cannot tell", () => {
     const before = { ...shop(web("GET /orders"), app("GET /orders"), call("job", "api", [])), containers: boxes("web", "app", "job", "api") };
     const after = { ...before, lines: [web("POST /orders"), app("GET /orders"), call("job", "api", [])] };
     expect(tell(before, after)).toEqual([
@@ -478,7 +478,7 @@ describe("consumersToTell", () => {
 
     test("an operation that is gone from the file", () => {
       const after = files({ "api.json POST /orders": "1:p" });
-      expect(said(tell(parts, parts, { before: was, after }))).toEqual(["API: GET /orders (it is not in api.json any more, or dp cannot read it there) -> app--api, web--api"]);
+      expect(said(tell(parts, parts, { before: was, after }))).toEqual(["API: GET /orders (it is not in api.json any more, or dP cannot read it there) -> app--api, web--api"]);
     });
 
     test("a parameter of the path that is called something else tells nobody, and a change made with it does", () => {
@@ -507,7 +507,7 @@ describe("consumersToTell", () => {
     test("a message", () => {
       const at = withBus(data("api", "bus", { orders: "C" }, MESSAGE), data("job", "bus", { orders: "R" }));
       expect(said(tell(at, at, { before: files({ "order.json": "1:a" }), after: files({ "order.json": "1:b" }) }))).toEqual(["API: orders (order.json says something else about it) -> job--bus"]);
-      expect(said(tell(at, at, { before: files({ "order.json": "1:a" }), after: files({}) }))).toEqual(["API: orders (it is not in order.json any more, or dp cannot read it there) -> job--bus"]);
+      expect(said(tell(at, at, { before: files({ "order.json": "1:a" }), after: files({}) }))).toEqual(["API: orders (it is not in order.json any more, or dP cannot read it there) -> job--bus"]);
     });
   });
 

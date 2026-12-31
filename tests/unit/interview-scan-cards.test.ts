@@ -211,7 +211,7 @@ describe("what counts as a database, a cache, a queue or a file storage", () => 
   });
 });
 
-describe("what a card says of what dp saw", () => {
+describe("what a card says of what dP saw", () => {
   const shop = modelOf(system("shop"), container("api", ["api"]));
 
   it("an import is quoted by its own text, else by the name of the file it leads to", () => {
@@ -240,7 +240,7 @@ describe("what a card says of what dp saw", () => {
 
   it("a folder tells of the files right in it, and of those deeper", () => {
     const i = new Interview([files("api/a.ts"), folders("api/orders"), files("api/orders/api/http.ts")], { model: shop });
-    expect(i.card("c3:api/orders").why).toBe("The folder api/orders has 2 source files, and 1 more in a folder inside it (api). dp takes each such folder for a part.");
+    expect(i.card("c3:api/orders").why).toBe("The folder api/orders has 2 source files, and 1 more in a folder inside it (api). dP takes each such folder for a part.");
     const two = new Interview([files("api/a.ts"), folders("api/orders"), files("api/orders/api/http.ts", "api/orders/db/store.ts", "api/orders/db/sql/run.ts")], { model: shop });
     expect(two.card("c3:api/orders").why).toContain("and 3 more in folders inside it (api, db and db/sql)");
     // A folder that is a component of its own has its own card.
@@ -250,7 +250,7 @@ describe("what a card says of what dp saw", () => {
 
   it("a second trace of a part says where it was found, not that nothing starts it", () => {
     const i = c2([files("booking/main.go"), dockerfile("booking", "booking/Dockerfile"), startedPackage("booking-service", "booking/package.json")]);
-    expect(i.card("c2:booking-service").why).toBe("dp found booking-service in booking/package.json.");
+    expect(i.card("c2:booking-service").why).toBe("dP found booking-service in booking/package.json.");
   });
 
   it("a route that is no address people call can be refused as such", () => {
@@ -258,10 +258,10 @@ describe("what a card says of what dp saw", () => {
     expect(labels).toContain("Nobody: it is not used, or it is no address");
   });
 
-  it("the questions on what the code does not show say what dp reads", () => {
+  it("the questions on what the code does not show say what dP reads", () => {
     const i = c2([files("a.ts"), service("a", 3, { folder: "a" }), service("b", 5, { folder: "b" })]);
-    expect(i.card("c1:ask:outside").why).toMatch(/^dp reads packages, and the addresses in settings and compose files, not the ones inside the code\./);
-    expect(i.card("c2:ask:calls").why).toMatch(/^dp reads packages, and the addresses in settings and compose files, not the ones in Kubernetes files or inside the code\./);
+    expect(i.card("c1:ask:outside").why).toMatch(/^dP reads packages, and the addresses in settings and compose files, not the ones inside the code\./);
+    expect(i.card("c2:ask:calls").why).toMatch(/^dP reads packages, and the addresses in settings and compose files, not the ones in Kubernetes files or inside the code\./);
   });
 });
 

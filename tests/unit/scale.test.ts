@@ -1128,7 +1128,7 @@ describe("code search and key code: the code tree of 200 folders and 5,000 files
     expect(r.cut).toBeNull();
   });
 
-  it("checks the key code of 100 components, with dp's hints", { timeout: TIMEOUT }, async () => {
+  it("checks the key code of 100 components, with dP's hints", { timeout: TIMEOUT }, async () => {
     const code = new DiskCode(root);
     const idx = buildIndex(project.workspace);
     const parts = [...idx.elements.keys()].filter((id) => idx.kind.get(id) === "component");

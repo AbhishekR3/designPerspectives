@@ -153,7 +153,7 @@ describe("the bundle", () => {
     expect(fs.readFileSync(one, "utf-8")).not.toBe(fs.readFileSync(two, "utf-8"));
   });
 
-  it("a backup of a store with a plain value from an older dp holds it sealed", () => {
+  it("a backup of a store with a plain value from an older dP holds it sealed", () => {
     const m = machine();
     fs.mkdirSync(path.join(m.root, ".dp"));
     fs.writeFileSync(
@@ -195,7 +195,7 @@ describe("a failed restore writes nothing", () => {
       change(copy);
       const f = path.join(tmpDir(), "x.dpbackup");
       fs.writeFileSync(f, JSON.stringify(copy));
-      expect(() => readBackup(f, PASS), what).toThrow(/Wrong passphrase, or this file is not a dp credentials backup/);
+      expect(() => readBackup(f, PASS), what).toThrow(/Wrong passphrase, or this file is not a dP credentials backup/);
     }
     const junk = path.join(tmpDir(), "junk");
     fs.writeFileSync(junk, "not json");

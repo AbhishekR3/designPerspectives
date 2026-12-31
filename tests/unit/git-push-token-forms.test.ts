@@ -41,7 +41,7 @@ describe("the saved token", () => {
     expect(server.requests.filter((r) => r.signIn !== null).map((r) => r.signIn)).toEqual([`git:${TOKEN}`]);
   });
 
-  it("is in no trace, neither one that dp was started with nor one that the person's settings ask for", async () => {
+  it("is in no trace, neither one that dP was started with nor one that the person's settings ask for", async () => {
     const traces = tmpDir();
     const { dir, ask } = await shopWith(TOKEN);
     const at = (name: string): string => path.join(traces, name);

@@ -591,7 +591,7 @@ class Values {
     if (this.secret(rel, at, err)) return null;
     if (!this.m.code) return rel;
     this.#code ??= this.m.code();
-    if ("problem" in this.#code) return no(`dp cannot look at ${quoted(rel)} now: ${this.#code.problem}`);
+    if ("problem" in this.#code) return no(`dP cannot look at ${quoted(rel)} now: ${this.#code.problem}`);
     // First, so the answer never says whether a closed file is there.
     const closed = this.#code.closed(rel);
     if (closed) return no(`${quoted(rel)} is not opened: ${closed}.`);
@@ -1177,7 +1177,7 @@ export function mergeInterview(file: InterviewFile, save: InterviewSave, m: Merg
       checklist.add.push({ key: id, text: cut(cards.get(id)!.card.question, 500), ...(target ? { target } : {}) });
     }
   }
-  const notes = closed.length ? [`dp leaves this out from now on: ${closed.join(", ")}. A new scan also leaves it out of the counts.`] : [];
+  const notes = closed.length ? [`dP leaves this out from now on: ${closed.join(", ")}. A new scan also leaves it out of the counts.`] : [];
   return { errors, file: { ...file, answers: record(answers), context: record(context) }, intake, skipped, notes, checklist, known };
 }
 

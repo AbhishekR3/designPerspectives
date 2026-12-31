@@ -107,9 +107,9 @@ const jsonMessage = (body: string | Buffer, over: Partial<RawMessage> = {}): Raw
 const nested = (depth: number, inner = ""): string => "[".repeat(depth) + inner + "]".repeat(depth);
 
 describe("an error nobody expected", () => {
-  const failing = { state: "failed", note: "something went wrong in dp, so it ended this call" };
+  const failing = { state: "failed", note: "something went wrong in dP, so it ended this call" };
 
-  test("ends its own call, in each phase and for a call that was sent again, and dp goes on", async () => {
+  test("ends its own call, in each phase and for a call that was sent again, and dP goes on", async () => {
     const { session, base } = await setup();
     session.setBreakpoints([bp({ phase: "both" })]);
     const inside = session as unknown as { hit(rec: unknown, phase: string): unknown };
@@ -180,7 +180,7 @@ describe("a body that is hard to show", () => {
     session.setBreakpoints([bp()]);
     const pending = post(base, '{"a":1}');
     const id = await paused(session);
-    expect(() => session.release(id, { do: "continue", request: { body: nested(200_000) } })).toThrow("The body is nested more than 100 levels deep, so dp cannot change it.");
+    expect(() => session.release(id, { do: "continue", request: { body: nested(200_000) } })).toThrow("The body is nested more than 100 levels deep, so dP cannot change it.");
     expect(session.state().held).toEqual([id]);
     session.releaseAll();
     expect((await pending).status).toBe(200);
@@ -374,7 +374,7 @@ describe("a connection upgrade", () => {
     await expect.poll(() => ws.got.text).toMatch(/hello$/);
   });
 
-  test("that is still open does not keep dp from closing its points", async () => {
+  test("that is still open does not keep dP from closing its points", async () => {
     const target = await answering("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n");
     const { session, port } = await setup({ target: target.url });
     const { got } = rawCaller(port, ask(port));
@@ -812,9 +812,9 @@ describe("an edit beside a hidden value", () => {
     ["quotes around a list with a word of JSON", message("application/json", '{"tokens":["a1",true],}'), { body: '{"tokens":"•••",}' }],
     ["no quotes around codes with a & between them", message("application/json", '{"token":"ab&%41=%42%43",}'), { body: '{"token":•••,}' }],
     ["another type, for a field that JSON has twice", message("application/json", `["ok",{"password":"${REAL}","password":""}]`), typed("text/plain")],
-  ])("is refused when dp would show the value after it: %s", (_what, raw, edit) => {
+  ])("is refused when dP would show the value after it: %s", (_what, raw, edit) => {
     expect(JSON.stringify(maskMessage(raw))).not.toContain(REAL);
-    expect(() => mergeMasked(raw, edit)).toThrow(/After this change dp would show what it hides of the body/);
+    expect(() => mergeMasked(raw, edit)).toThrow(/After this change dP would show what it hides of the body/);
   });
 
   test("shows a body that was withheld only as JSON that can be read", () => {
@@ -823,22 +823,22 @@ describe("an edit beside a hidden value", () => {
       for (const from of ["multipart/form-data; boundary=x", "application/octet-stream", "image/png"]) {
         const raw = message(from, body);
         expect(maskMessage(raw).body).toBeNull();
-        for (const to of ["text/plain", FORM]) expect(() => mergeMasked(raw, typed(to)), `${body} as ${to}`).toThrow(/dp does not show this body, and after this change it would/);
+        for (const to of ["text/plain", FORM]) expect(() => mergeMasked(raw, typed(to)), `${body} as ${to}`).toThrow(/dP does not show this body, and after this change it would/);
       }
     }
     // Two changes, one after the other, are no way around it.
     const hiddenNow = mergeMasked(message("application/json", `password: ${REAL}`), typed("image/png")).message;
-    for (const to of ["text/plain", FORM, "application/json"]) expect(() => mergeMasked(hiddenNow, typed(to))).toThrow(/dp does not show this body/);
+    for (const to of ["text/plain", FORM, "application/json"]) expect(() => mergeMasked(hiddenNow, typed(to))).toThrow(/dP does not show this body/);
     const readable = mergeMasked(message("image/png", `["ok",{"token":"${REAL}"}]`), typed("application/json")).message;
     expect(maskMessage(readable).body).toBe(JSON.stringify(["ok", { token: "•••" }], null, 2));
-    expect(() => mergeMasked(readable, typed("text/plain"))).toThrow(/After this change dp would show/);
+    expect(() => mergeMasked(readable, typed("text/plain"))).toThrow(/After this change dP would show/);
   });
 
   test("says nothing about a value that has no letter or digit to change", () => {
     for (const real of ["0000", "0", "0e0", "%30%31", "\\u0041", "-.-", "true"]) {
       const raw = message("application/json", `{"pin":${real},}`);
       expect(maskMessage(raw).body).toBe('{"pin":•••,}');
-      expect(() => mergeMasked(raw, { ...typed("text/plain"), body: 'x {"pin":•••}' }), real).toThrow(/After this change dp would show/);
+      expect(() => mergeMasked(raw, { ...typed("text/plain"), body: 'x {"pin":•••}' }), real).toThrow(/After this change dP would show/);
       expect(mergeMasked(raw, { body: '{"pin":•••,"a":1,}' }).message.body.toString()).toBe(`{"pin":${real},"a":1,}`);
     }
     // Mended JSON with a value that has nothing to change.
@@ -850,7 +850,7 @@ describe("an edit beside a hidden value", () => {
     const card = "4111222233334444";
     const raw = jsonMessage("{}", { headers: [["X-CustomersPAN", card]] });
     expect(maskMessage(raw).headers).toEqual([["X-CustomersPAN", "•••"]]);
-    expect(() => mergeMasked(raw, { headers: [["X-CustomerSpan", "•••"]] })).toThrow(/Under the name X-CustomerSpan dp would show the hidden value/);
+    expect(() => mergeMasked(raw, { headers: [["X-CustomerSpan", "•••"]] })).toThrow(/Under the name X-CustomerSpan dP would show the hidden value/);
     expect(mergeMasked(raw, { headers: [["x-customerspan", "•••"]] }).message.headers).toEqual([["x-customerspan", card]]);
   });
 
@@ -1085,7 +1085,7 @@ describe("a secret where a name or a path is", () => {
     expect(fs.readFileSync(path.join(dir, ".dp", "testing-log.jsonl"), "utf-8")).not.toContain(REAL);
   });
 
-  test("an endpoint that dp finds or suggests for a call says nothing about a hidden value", async () => {
+  test("an endpoint that dP finds or suggests for a call says nothing about a hidden value", async () => {
     const pins = Array.from({ length: 20 }, (_, i) => ({ method: "*", path: `/a;pin=${1000 + i}` }));
     const { c, session, port } = await setup();
     await ok(c.patch(`/api/relationships/${encodeURIComponent(PAY)}`, { endpoints: [...pins, { method: "GET", path: "/known/:id" }] }));
@@ -1283,7 +1283,7 @@ describe("the session's file", () => {
     const c = new Client(dir, {}, buildApp(dir).app);
     expect((await ok(c.get("/api/testing"))).options.maxHeld).toBe(50);
     const r = await c.put("/api/testing/options", { maxHeld: 9 });
-    expect([r.status, r.json().detail]).toEqual([422, "This holds until dp stops, but it could not be saved: .dp is not a plain folder."]);
+    expect([r.status, r.json().detail]).toEqual([422, "This holds until dP stops, but it could not be saved: .dp is not a plain folder."]);
     expect((await ok(c.get("/api/testing"))).options.maxHeld).toBe(9);
     expect(fs.readdirSync(outside)).toEqual([FILE]);
     expect(fs.readFileSync(path.join(outside, FILE), "utf-8")).toBe('{"options":{"maxHeld":7}}');

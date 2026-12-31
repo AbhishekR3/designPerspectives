@@ -80,7 +80,7 @@ describe("what a finding about a contract says", () => {
     expect(f!.detail).toContain("; and 4 more.");
   });
 
-  it("a change that dp cannot judge, an operation that is gone and a file dp cannot read", () => {
+  it("a change that dP cannot judge, an operation that is gone and a file dP cannot read", () => {
     const dir = checkedShop();
     change(dir, null);
     write(dir, "schemas/order.json", schema({ id: "string", total: "number", note: "string" }));
@@ -89,13 +89,13 @@ describe("what a finding about a contract says", () => {
       'POST /api/payments of "Payments" is gone, and "App" uses it',
       'What "Orders" sends (Order) changed since it was checked for "Stats"',
     ]);
-    expect(of(run(dir), "contract/changed")[0]!.detail).toBe('It was checked on 2026-12-24. New: message note. dp cannot tell whether that breaks "Stats". Look at it, then press "Mark as checked".');
+    expect(of(run(dir), "contract/changed")[0]!.detail).toBe('It was checked on 2026-12-24. New: message note. dP cannot tell whether that breaks "Stats". Look at it, then press "Mark as checked".');
     write(dir, "api/payments.json", "openapi: 3.0.0\n");
     expect(of(run(dir), "contract/unreadable")).toMatchObject([
       {
         target: { type: "relationship", id: "web--payments" },
-        title: 'dp cannot use the contract of "Web → Payments": api/payments.json',
-        detail: "api/payments.json: it is not JSON, and dp reads JSON only: export it to JSON. Until this is fixed dp cannot say when it changes.",
+        title: 'dP cannot use the contract of "Web → Payments": api/payments.json',
+        detail: "api/payments.json: it is not JSON, and dP reads JSON only: export it to JSON. Until this is fixed dP cannot say when it changes.",
         evidence: [{ path: "api/payments.json" }, { element: "web" }, { element: "payments" }],
       },
     ]);
@@ -129,7 +129,7 @@ describe("what a finding about a contract says", () => {
     ]);
   });
 
-  it("a contract that refers to another file: the finding says what dp does not see", () => {
+  it("a contract that refers to another file: the finding says what dP does not see", () => {
     const dir = payShop();
     write(dir, "schemas/order.json", JSON.stringify({ type: "object", properties: { id: { type: "string" }, of: { $ref: "other.json" } } }));
     expect(of(run(dir), "contract/unchecked").map((f) => f.couldNotCheck)).toEqual([undefined, undefined, undefined, [REFERS_ELSEWHERE]]);
@@ -164,7 +164,7 @@ describe("an acknowledgement of a finding about a contract", () => {
     const dir = broken();
     write(dir, "api/payments.json", "{");
     expect(run(dir).stale).toEqual([]);
-    expect(run(dir).notChecked).toContainEqual({ rules: ["contract/breaking", "contract/changed", "contract/unchecked"], reason: "What changed in the contracts that dp cannot read is not known." });
+    expect(run(dir).notChecked).toContainEqual({ rules: ["contract/breaking", "contract/changed", "contract/unchecked"], reason: "What changed in the contracts that dP cannot read is not known." });
     change(dir, { id: "string" });
     writeIntake(dir, { mustNotOpen: ["api/**"] });
     expect(run(dir).stale).toEqual([]);
@@ -315,7 +315,7 @@ describe('for a person whose role has a "Cannot see" list', () => {
     write(dir, "api/payments.json", openApi({ "GET /api/payments/{id}": PAYMENTS["GET /api/payments/{id}"]! }, { paths: { "/api/payments": { $ref: "post.json" } } }));
     expect(of(run(dir), "contract/unreadable")).toHaveLength(1);
     expect(list(dir).contracts[0]!.problems).toEqual([
-      { text: "api/payments.json: POST /api/payments is in another file, which dp does not follow.", finding: expect.any(String), acknowledged: false },
+      { text: "api/payments.json: POST /api/payments is in another file, which dP does not follow.", finding: expect.any(String), acknowledged: false },
     ]);
     expect(of(run(dir, over), "contract/unreadable")).toEqual([]);
     expect(list(dir, over).contracts[0]!.problems).toEqual([]);

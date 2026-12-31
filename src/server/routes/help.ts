@@ -109,7 +109,7 @@ function hitsOf(c: Context): { limit: number | undefined; kinds: ReadonlySet<Fin
 export function registerHelpSearch(app: Hono): void {
   app.get("/api/help/news", (c) => {
     const news = newsOf(helpCorpus(), version());
-    if (!news) throw new HttpError(404, "This dp has no list of what is new in it.");
+    if (!news) throw new HttpError(404, "This dP has no list of what is new in it.");
     return c.json(news satisfies HelpNewsResponse);
   });
 

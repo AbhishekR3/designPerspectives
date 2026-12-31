@@ -199,7 +199,7 @@ describe("a real report with a key in every place", () => {
     expect(JSON.stringify(after)).not.toMatch(KEY);
   });
 
-  it("has words for every property that dp gives an element, a relationship or a diagram", async () => {
+  it("has words for every property that dP gives an element, a relationship or a diagram", async () => {
     const { dir, ids } = await smallProject();
     const { state } = await onScreen(dir);
     // The two that dp writes by itself, with a fixed value.

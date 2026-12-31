@@ -25,7 +25,7 @@ export function digestBuildText(r: DigestBuildResult, nameOf: (id: string) => st
       "Refused",
       r.refused.map((x) => `  ${nameOf(x.id)}: ${x.why}`),
     ),
-    ...list(`${words.FILES_OF_GONE}, which dp leaves`, goneLines(r.gone)),
+    ...list(`${words.FILES_OF_GONE}, which dP leaves`, goneLines(r.gone)),
     ...(r.notRead ? [words.filesNotRead(r.notRead)] : []),
     ...r.notes,
     written + r.removed.length ? words.WHERE : words.NOTHING_BUILT,

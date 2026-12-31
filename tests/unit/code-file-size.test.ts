@@ -12,7 +12,7 @@ const git = (dir: string, ...args: string[]) =>
 
 const REL_OVER = "sample_code/big_over.ts";
 const REL_EXACT = "sample_code/big_exact.ts";
-const OVER = "The file is 1,000,001 bytes; dp opens and saves code files of up to 1,000,000 bytes (1 MB). Edit it outside dp.";
+const OVER = "The file is 1,000,001 bytes; dP opens and saves code files of up to 1,000,000 bytes (1 MB). Edit it outside dP.";
 const text = (n: number) => "a".repeat(n - 1) + "\n";
 
 function withBigFiles(): string {
@@ -26,7 +26,7 @@ describe("the message", () => {
   it("gives the exact size in bytes with thousands separators, the limit and what to do", () => {
     expect(MAX_BYTES).toBe(1_000_000);
     expect(tooLargeMessage(1_000_001)).toBe(OVER);
-    expect(tooLargeMessage(5_242_880)).toBe("The file is 5,242,880 bytes; dp opens and saves code files of up to 1,000,000 bytes (1 MB). Edit it outside dp.");
+    expect(tooLargeMessage(5_242_880)).toBe("The file is 5,242,880 bytes; dP opens and saves code files of up to 1,000,000 bytes (1 MB). Edit it outside dP.");
   });
 
   it("counts bytes, not characters", () => {

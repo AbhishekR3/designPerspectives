@@ -394,7 +394,7 @@ describe("data", () => {
     expect(parseRefusal([{ op: "change", id: "a", set: { data } }])).toContain(message);
   });
 
-  test("is refused where there can be none, and where dp cannot read what is there", () => {
+  test("is refused where there can be none, and where dP cannot read what is there", () => {
     const { ws, sc } = shop();
     const data = [{ name: "x", kind: "table" }];
     const person = 'A person holds no "data". Software systems, containers and components do.';
@@ -417,7 +417,7 @@ describe("reading the list", () => {
     expect(parseRefusal(Array.from({ length: BATCH_MAX + 1 }, () => op))).toBe("At most 500 operations at once; this list has 501. Send the rest as a list of its own.");
   });
 
-  test("an operation is an object with an op that dp knows", () => {
+  test("an operation is an object with an op that dP knows", () => {
     expect(parseRefusal(["remove x"])).toBe('Operation 1 must be an object with an "op", not text. Nothing was changed.');
     expect(parseRefusal([null])).toMatch(/^Operation 1 must be an object with an "op", not null\./);
     for (const op of [undefined, "delete", "move", "add_flow", "constructor", "__proto__", 3])
@@ -426,7 +426,7 @@ describe("reading the list", () => {
       );
   });
 
-  test("a field that dp does not know is refused, with what is allowed", () => {
+  test("a field that dP does not know is refused, with what is allowed", () => {
     expect(parseRefusal([{ op: "add_element", kind: "person", name: "Ann", type: "x" }])).toBe(
       'Operation 1 (add_element "Ann"): "type" is not a field here. Allowed: op, ref, kind, parent, name, description, technology, external, archType, owner, notes, tags, codePaths, keyCode, data. Nothing was changed.',
     );
@@ -456,7 +456,7 @@ describe("reading the list", () => {
 
   const JUDGED = ["characteristic", "characteristics", "rating", "cost", "sensitive", "tradeoffs", "usage", "acks"];
   const ACTED_ON = ["runUrl", "otelService", "links", "url", "attachments", "details", "stages", "example", "format", "position", "positions", "style", "styles"];
-  test.each([...JUDGED, ...ACTED_ON])("%s is not for an agent to set, and dp says why", (key) => {
+  test.each([...JUDGED, ...ACTED_ON])("%s is not for an agent to set, and dP says why", (key) => {
     const why = new RegExp(`"${key}" is not for an agent to set: .{20,}\\. Leave it out, and tell the person if it matters\\.`);
     expect(parseRefusal([{ op: "add_element", kind: "container", name: "A", parent: "shop", [key]: "x" }])).toMatch(why);
     expect(parseRefusal([{ op: "add_relationship", from: "a", to: "b", [key]: "x" }])).toMatch(why);
@@ -466,7 +466,7 @@ describe("reading the list", () => {
 
   test("what cannot change in place says what to do", () => {
     expect(parseRefusal([{ op: "change", id: "a", set: { parent: "b" } }])).toContain(
-      '"parent" does not change here. Remove the element and add it again, which drops what people set on it, or ask the person to move it in dp.',
+      '"parent" does not change here. Remove the element and add it again, which drops what people set on it, or ask the person to move it in dP.',
     );
     for (const end of ["from", "to"]) expect(parseRefusal([{ op: "change", id: "a", set: { [end]: "b" } }])).toContain(`"${end}" does not change: remove the relationship and add a new one.`);
     expect(parseRefusal([{ op: "change", id: "a", set: { kind: "component" } }])).toMatch(

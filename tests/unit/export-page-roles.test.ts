@@ -18,7 +18,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-const ROLES_CHANGED = "What the roles of this project cannot see was changed after this export was made, so dp does not give it out any more. Make it again.";
+const ROLES_CHANGED = "What the roles of this project cannot see was changed after this export was made, so dP does not give it out any more. Make it again.";
 
 /** The shop with a hidden vault and the role GUEST, which cannot see it. */
 function vault(): string {

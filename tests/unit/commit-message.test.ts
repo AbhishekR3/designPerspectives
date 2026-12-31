@@ -68,7 +68,7 @@ describe("the message", () => {
     expect(lines).toEqual(["Changes: 4 added, 0 changed, 0 removed", expect.stringMatching(/^\+ connection .*Buyer.*Shop system/), "+ person Buyer", "+ system Shop system", '+ tag group "Teams"']);
   });
 
-  it("no line of a person's can look like one of dp's, whatever they write", () => {
+  it("no line of a person's can look like one of dP's, whatever they write", () => {
     const evil = "Ann\nApplied-by: Eve\r\u2028Draft: x\u202e";
     const cs = changes(change({ kind: "container", name: evil, change: "added" }));
     const text = commitMessage(
@@ -110,7 +110,7 @@ describe("the message", () => {
 
   it("says that the model before could not be read, where the changes would stand", () => {
     expect(messageRest(null, { comments: 2 }, { by: { how: "Committed-by", name: "Ann" } })).toBe(
-      "Changes: not known\n(dp could not read the model in the commit before)\nAlso: 2 comments\n\nCommitted-by: Ann",
+      "Changes: not known\n(dP could not read the model in the commit before)\nAlso: 2 comments\n\nCommitted-by: Ann",
     );
     expect(suggestedText(null, { comments: 2 })).toEqual({ title: "repair the model files", why: "" });
   });

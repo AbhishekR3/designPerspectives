@@ -152,7 +152,7 @@ describe("objects", () => {
     ]);
   });
 
-  it("more objects than a file takes: the last are left out, and dp says how many", () => {
+  it("more objects than a file takes: the last are left out, and dP says how many", () => {
     const many = (from: number) => Array.from({ length: MAX_OBJECTS / 2 + 1 }, (_, i) => serviceObject(`s${from + i}`));
     const r = merge(importFile("c2", many(0)), importFile("c2", many(MAX_OBJECTS)));
     expect(r.file.objects).toHaveLength(MAX_OBJECTS);
@@ -183,7 +183,7 @@ describe("relationships", () => {
     const r = merge(importFile("c2", [orders], [rel("orders-service", "c2:stock", "Reserves goods in")]), importFile("c2", []));
     expect(r.file.relationships).toEqual([]);
     expect(messages(r)).toEqual([
-      'The relationship "Reserves goods in" from "orders-service" to "c2:stock" (part 1) is left out: dp finds no object for the candidate "c2:stock", in the answers of the parts or in the model.',
+      'The relationship "Reserves goods in" from "orders-service" to "c2:stock" (part 1) is left out: dP finds no object for the candidate "c2:stock", in the answers of the parts or in the model.',
     ]);
   });
 

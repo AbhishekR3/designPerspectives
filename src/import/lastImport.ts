@@ -83,7 +83,7 @@ export function linkedOut(modelDir: string): string | null {
 /** Refuse to write a draft's import files through such a link. */
 export function refuseLinkedOut(modelDir: string): void {
   const out = linkedOut(modelDir);
-  if (out) throw new ModelError(`architecture/import/${out} leads out of the project through a link, so dp writes nothing there. Remove the link, then try again.`);
+  if (out) throw new ModelError(`architecture/import/${out} leads out of the project through a link, so dP writes nothing there. Remove the link, then try again.`);
 }
 
 /** Forget an import draft's review state and, unless `keepFile` (a fully applied draft: the file is the

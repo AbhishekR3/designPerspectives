@@ -212,7 +212,7 @@ describe("file names, modes and links", () => {
     expect(status(top)).toEqual(["?? m/architecture/other.txt"]);
   });
 
-  it("an executable bit is kept; the bit alone is no change for dp", async () => {
+  it("an executable bit is kept; the bit alone is no change for dP", async () => {
     const dir = shopRepo();
     put(dir, "architecture/run.sh", "#!/bin/sh\n", 0o755);
     done(await commit(dir));

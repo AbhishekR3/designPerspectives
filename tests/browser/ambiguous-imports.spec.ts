@@ -51,7 +51,7 @@ test("the panel lists both imports with their files, draws no line for them, and
   const list = page.getByTestId("code-ambiguous");
   await expect(list.locator("summary")).toHaveText("Imports that match several files (2)");
   await list.locator("summary").click();
-  await expect(list).toContainText("dp does not guess, so no line is drawn for these.");
+  await expect(list).toContainText("dP does not guess, so no line is drawn for these.");
   const rows = list.getByTestId("code-ambiguous-row");
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toContainText("common.masking");
@@ -78,7 +78,7 @@ test("Ask BMO shows a verified choice and one that does not hold, and saves noth
   await expect(page.getByTestId("bmo-sheet")).toContainText("Which file is meant: PII Masker");
   await page.getByTestId("bmo-send").click();
   const imports = page.getByTestId("bmo-imports");
-  await expect(imports).toContainText("This is only shown: dp draws no line from it and saves nothing.");
+  await expect(imports).toContainText("This is only shown: dP draws no line from it and saves nothing.");
   const rows = imports.getByTestId("bmo-import-row");
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toHaveAttribute("data-verified", "true");

@@ -91,7 +91,7 @@ describe("the hash and the limits", () => {
     expect(pv.hash).toBe(oldHash(preview(plan.task, plan.inputs, plan.context).hash, dest));
   });
 
-  it("the settings' budget stays the most dp fills by itself with a large window: the same prompt, another limit", () => {
+  it("the settings' budget stays the most dP fills by itself with a large window: the same prompt, another limit", () => {
     const env = envOf(demoDir());
     const small = show(env, EXPLAIN, settings({ passBudgetTokens: 1_000 }));
     const large = show(env, EXPLAIN, typed(1_000_000, { passBudgetTokens: 1_000 }));
@@ -124,7 +124,7 @@ describe("a prompt that is too large", () => {
     for (const id of TASK_IDS) expect(sizeRefusal({ id }, 2, { maxInputTokens: 1 })!.tooLarge!.narrow, id).toMatch(/^[A-Z].*\.$/);
   });
 
-  it("dp leaves out more notes and docs before it refuses a diagram that fits without them", () => {
+  it("dP leaves out more notes and docs before it refuses a diagram that fits without them", () => {
     const env = envOf(demoDir());
     const s = typed(9_250);
     // `fixedPrompt` (the evaluation) keeps the prompt dp would build first, which is over the limit here.

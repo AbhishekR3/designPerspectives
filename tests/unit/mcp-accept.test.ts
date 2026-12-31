@@ -116,7 +116,7 @@ describe("an OK on this computer", () => {
     expect(mcpAccepted(dir, ann(dir))).toBe("changed");
   });
 
-  it("the record is written in one order, next to dp's key file, closed to other accounts", () => {
+  it("the record is written in one order, next to dP's key file, closed to other accounts", () => {
     const top = folder("work");
     const [bank, shop] = ["bank", "shop"].map((n) => path.join(top, n)) as [string, string];
     for (const [dir, wanted] of [
@@ -162,11 +162,11 @@ describe("a record that cannot be used", () => {
   const DAMAGED: Record<string, (dir: string) => unknown> = {
     "not JSON": () => "{ not json",
     "another version": (d) => ({ ...good(d), version: 2 }),
-    "a key dp does not know": (d) => ({ ...good(d), more: 1 }),
+    "a key dP does not know": (d) => ({ ...good(d), more: 1 }),
     "a project that is no whole path": () => good("shop"),
     "no list": (d) => ({ version: 1, accepted: { [d]: { who: "reader", code: null, at: AT } } }),
     "an empty list": (d) => ({ version: 1, accepted: { [d]: [] } }),
-    "a kind dp does not know": (d) => ({ version: 1, accepted: { [d]: [{ ...ROLE, who: "admin" }] } }),
+    "a kind dP does not know": (d) => ({ version: 1, accepted: { [d]: [{ ...ROLE, who: "admin" }] } }),
     "one entry of two that is none": (d) => ({ version: 1, accepted: { [d]: [ROLE, { who: "reader", at: AT }] } }),
     "the same identity twice": (d) => ({ version: 1, accepted: { [d]: [USER, { ...USER, name: "ANN", code: "/code" }] } }),
     "a hash that is none": (d) => ({ version: 1, accepted: { [d]: [{ ...ROLE, role: "abc" }] } }),
@@ -192,7 +192,7 @@ describe("a record that cannot be used", () => {
     expect(listMcp()[0]!.entries).toHaveLength(3);
   });
 
-  it.each(Object.entries(DAMAGED))("%s: it accepts nothing, is never written over, and what dp says names no folder", (_what, make) => {
+  it.each(Object.entries(DAMAGED))("%s: it accepts nothing, is never written over, and what dP says names no folder", (_what, make) => {
     const dir = folder("a-private-project");
     const text = put(make(dir));
     for (const ask of [() => mcpAccepted(dir, reader(dir)), () => acceptMcp(dir, reader(dir)), () => revokeMcp(dir), () => listMcp()]) {
@@ -204,7 +204,7 @@ describe("a record that cannot be used", () => {
       }
       expect(said).toBeInstanceOf(ModelError);
       const { message } = said as ModelError;
-      expect(message).toMatch(/^mcp-accepted\.json \(next to dp's key file\) is damaged/);
+      expect(message).toMatch(/^mcp-accepted\.json \(next to dP's key file\) is damaged/);
       expect(message).not.toContain("private");
       expect(message).not.toContain(path.sep);
     }
@@ -242,7 +242,7 @@ it("a hub that deletes a project's files forgets what was accepted there; one th
   expect(mcpAccepted(roots[1]!, reader(roots[1]!))).toBe("ok");
 });
 
-it("a new project that dp makes in a folder starts without the OK of an earlier one there", () => {
+it("a new project that dP makes in a folder starts without the OK of an earlier one there", () => {
   const dir = folder("shop");
   initProject(dir);
   acceptMcp(dir, reader(dir));

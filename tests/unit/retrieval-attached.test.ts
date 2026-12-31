@@ -54,7 +54,7 @@ describe("a text file", () => {
     expect(await attached(c, "client secrets")).toEqual([{ kind: "attachment", hash, name: "client-secrets.txt", title: "text", text: "", words: ["client", "secrets"] }]);
   });
 
-  it("that is too long, or was changed outside dp, is found by its name alone", async () => {
+  it("that is too long, or was changed outside dP, is found by its name alone", async () => {
     const dir = demoDir();
     const c = client(dir);
     await attach(c, `${"The quokka runs.\n".repeat(17_000)}`, "long-list.txt");
@@ -143,7 +143,7 @@ describe("which files", () => {
     expect((await ok(c.get("/api/find", { q: "quokka" }))).files.files).toEqual(r);
   });
 
-  it("when dp cannot tell which files those are, the code is searched and the answer says why they are not", async () => {
+  it("when dP cannot tell which files those are, the code is searched and the answer says why they are not", async () => {
     const root = tmpDir();
     write(root, { "src/a.ts": "const quokka = 1;\n" });
     const problem = "It cannot be told.";

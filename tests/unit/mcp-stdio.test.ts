@@ -79,7 +79,7 @@ describe("a proposal through a process of its own", () => {
     expect(fs.existsSync(path.join(dir, "architecture", "drafts", "other"))).toBe(false);
   });
 
-  it.each(ERAS)("that is taken back before dp began it writes nothing, in the protocol of %s", async (era) => {
+  it.each(ERAS)("that is taken back before dP began it writes nothing, in the protocol of %s", async (era) => {
     const dir = demoDir();
     const s = await served(dir, era);
     const before = filesOf(dir);

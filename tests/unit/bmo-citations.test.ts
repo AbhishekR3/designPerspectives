@@ -244,7 +244,7 @@ describe("cites that are refused", () => {
     expect(check({ kind: "note", ref: "sign-in-controller" }, fx.code.index).ok).toBe(false);
   });
 
-  it("a kind dp does not know", () => {
+  it("a kind dP does not know", () => {
     expect(check({ kind: "url" as never, ref: "https://example.com" }, fx.code.index)).toMatchObject({ ok: false });
   });
 

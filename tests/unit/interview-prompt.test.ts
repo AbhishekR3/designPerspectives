@@ -131,7 +131,7 @@ describe("an answer as BMO reads it", () => {
     expect(lines(interviewForPrompt(loadInterview(w.main, w.drafts), "c1"))).toEqual(['c1:deps:api | answer some; items ticked "npm:@acme/lib"; items not ticked "npm:@acme/mail"']);
   });
 
-  it("what was asked and what the answer means, in dp's own words: a name of the repository is only in the ID", () => {
+  it("what was asked and what the answer means, in dP's own words: a name of the repository is only in the ID", () => {
     const i = new Interview([...API, folders("api/util")], onMain());
     say(i, "c2:ask:stores", "none");
     say(i, "c2:db", "yes");
@@ -219,7 +219,7 @@ describe("an answer as BMO reads it", () => {
 // ---------------------------------------------------------------- whose words
 
 describe("what is not sent", () => {
-  it("dp's question with its names filled in, its reasons, what it saw, and who answered when", () => {
+  it("dP's question with its names filled in, its reasons, what it saw, and who answered when", () => {
     const w = atC2();
     w.say("c2:worker", "library", undefined, {}, "Ann Example");
     const card = w.card("c2:worker");
@@ -228,7 +228,7 @@ describe("what is not sent", () => {
     for (const t of [card.question, card.why, card.saw[0]!.text, "Ann Example", card.answer!.at]) expect(all, t).not.toContain(t);
   });
 
-  it("a text of dp's or BMO's that the person only took, its note too (S6); only what they typed themselves", () => {
+  it("a text of dP's or BMO's that the person only took, its note too (S6); only what they typed themselves", () => {
     const i = new Interview(API, onMain());
     i.say("c2:db", "yes", { technology: "PostgreSQL", description: "Holds the orders", provider: "Acme Cloud" });
     change(i, "c2:db", { taken: { technology: "scan", description: "bmo", note: "bmo" }, note: "BMO wrote this note" });
@@ -242,7 +242,7 @@ describe("what is not sent", () => {
     expect(lines(told(i, "c2"))).toEqual(['c2:db | answer rename; name in use: "Order store"']);
   });
 
-  it("a pick and ticks that are as dp filled them in", () => {
+  it("a pick and ticks that are as dP filled them in", () => {
     const i = new Interview(API);
     i.say("c1:system:Stripe", "yes");
     i.say("c1:system:Stripe~line", "yes", { way: "out", label: "Asks for a payment" });
@@ -312,7 +312,7 @@ describe("a name from the repository stays a name (S1)", () => {
       ]);
     });
 
-  it("in the prompt: every line of the block is dp's, and the text outside the blocks is byte for byte the same", () => {
+  it("in the prompt: every line of the block is dP's, and the text outside the blocks is byte for byte the same", () => {
     const evil = [NOTE, FORGED, QUOTE].map((n) => `api/${n}/run.ts`);
     const code = Object.fromEntries(
       evil.flatMap((p) => [
@@ -379,7 +379,7 @@ describe("what stays out", () => {
     expect(make([], ["c3:api/billing"]).more).toBe(0);
   });
 
-  it("nor when an end is a part or a system that dp found in a closed folder only: its ID has a name from there", () => {
+  it("nor when an end is a part or a system that dP found in a closed folder only: its ID has a name from there", () => {
     const make = (section: InterviewLevel, globs: string[], ignore: string[] = []) => {
       const i = new Interview([...API, dockerfile("legacy-vault", "legacy/vault/Dockerfile"), host("vault.acme.example", "legacy/a.ts")], { ...onMain(), inputs: { ignore } });
       drawn(i, "bmo:c2:line:db>old", "card:c2:db", "card:c2:legacy-vault");
@@ -434,7 +434,7 @@ describe("what stays out", () => {
     }
   });
 
-  it("whatever is typed and whatever a folder is called: each line has dp's words around whole strings, also after the prompt is redacted again", () => {
+  it("whatever is typed and whatever a folder is called: each line has dP's words around whole strings, also after the prompt is redacted again", () => {
     const secret = "Zq9XvT4mLp2Rk8Wd";
     const bits = ["password=", "token: ", '"', "'", "\\", "\n", "\r\n", " ", "; ", ", ", ": ", secret, 'api_key="', 'note "', "-----BEGIN PRIVATE KEY-----", "Bearer ", "AWS_SECRET_ACCESS_KEY=", `postgres://u:${secret}@h/db`, "`", "\u2028", "\u202e", "•••", "--password ", "{", '- about "x": ', "x", "\u00a0"]; // prettier-ignore
     const c = new Chance(randomFrom(15));
@@ -655,7 +655,7 @@ describe("the prompt of a level", () => {
     const plan = planTask(envOf(w.dir), C2, planOptionsOf(s));
     expect(plan.interview!.problem).toMatch(/interview\.json/);
     const pv = previewOf(plan, s, destinationOf(s, null));
-    expect(pv.pack.leftOut).toEqual([expect.objectContaining({ what: "the answers of the guided import", reason: "not opened: dp could not read them" })]);
+    expect(pv.pack.leftOut).toEqual([expect.objectContaining({ what: "the answers of the guided import", reason: "not opened: dP could not read them" })]);
     expect(block(pv.user, "feedback")).toBe("(no feedback yet)");
   });
 });

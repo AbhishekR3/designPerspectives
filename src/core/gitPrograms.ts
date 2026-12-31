@@ -250,7 +250,7 @@ export function programsOf(place: GitPlace, mask: (text: string) => string | nul
     hooks = hooksFolders(place).map((dir) => ({ dir, files: hookFiles(dir) }));
   } catch (e) {
     if (!(e instanceof HooksProblem)) throw e;
-    return refuse("outside", `${e.message}, so dp cannot show you all that git would start. Use git itself for this repository.`);
+    return refuse("outside", `${e.message}, so dP cannot show you all that git would start. Use git itself for this repository.`);
   }
   const runs = hooks.flatMap(({ dir, files }) => files.filter((f) => f.runs).map((f) => ({ rel: f.rel, file: path.join(dir, ...f.rel.split("/")) })));
   if (!settings.length && !runs.length) return null;
@@ -328,16 +328,16 @@ export function forgetPrograms(common: string): void {
 
 /** What a terminal says of an OK it was just given, before the list. One OK holds for commits and pushes: it is for what the repository names, whatever starts it. */
 export const acceptedText = (elsewhere: boolean): string =>
-  elsewhere ? "Accepted for every commit and push from dp, whoever asks for it and on whichever computer:" : "Accepted for commits and pushes made on this computer:";
+  elsewhere ? "Accepted for every commit and push from dP, whoever asks for it and on whichever computer:" : "Accepted for commits and pushes made on this computer:";
 
-export const NOT_ACCEPTED_YET = "This repository starts programs of its own when dp commits, and nobody has accepted them on the computer that runs dp yet.";
+export const NOT_ACCEPTED_YET = "This repository starts programs of its own when dP commits, and nobody has accepted them on the computer that runs dP yet.";
 export const NOT_FROM_ELSEWHERE =
-  "This repository starts programs of its own. They are accepted only for commits and pushes made on the computer that runs dp by someone with the permission `hub.admin`. Such a person can allow the others too: there, under Commit… on the History page, or with `dp commit --accept-programs --also-elsewhere`.";
+  "This repository starts programs of its own. They are accepted only for commits and pushes made on the computer that runs dP by someone with the permission `hub.admin`. Such a person can allow the others too: there, under Commit… on the History page, or with `dp commit --accept-programs --also-elsewhere`.";
 
 /** The same two for a push. */
-export const NOT_ACCEPTED_FOR_PUSH = "This repository starts programs of its own when dp asks its remote or pushes, and nobody has accepted them on the computer that runs dp yet.";
+export const NOT_ACCEPTED_FOR_PUSH = "This repository starts programs of its own when dP asks its remote or pushes, and nobody has accepted them on the computer that runs dP yet.";
 const NOT_FROM_ELSEWHERE_FOR_PUSH =
-  "This repository starts programs of its own. They are accepted only for commits and pushes made on the computer that runs dp by someone with the permission `hub.admin`. Such a person can allow the others too: there, under Push… on the History page, or with `dp push --accept-programs --also-elsewhere`.";
+  "This repository starts programs of its own. They are accepted only for commits and pushes made on the computer that runs dP by someone with the permission `hub.admin`. Such a person can allow the others too: there, under Push… on the History page, or with `dp push --accept-programs --also-elsewhere`.";
 
 /** Why these programs must not start for this request, or null. `here`: a person with `hub.admin` made it on the computer that runs dp. */
 export function programsRefusal(programs: GitPrograms | null, here: boolean, by: "commit" | "push" = "commit"): Refused<EitherRefusal> | null {

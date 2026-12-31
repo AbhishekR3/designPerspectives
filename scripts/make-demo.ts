@@ -1330,7 +1330,7 @@ export function demoDecisions(): Decision[] {
     consequences: "A schema change to the accounts tables must be checked with the payments team until the split is done.",
     // Names a rule of dp, so the Decisions page can say whether the model breaks it.
     compliance:
-      "`data/several-writers` (One container writes each piece of data): no table of the Database is written by two containers. dp sees only the tables and data letters that the model has, so the payments team still checks each change of the schema.",
+      "`data/several-writers` (One container writes each piece of data): no table of the Database is written by two containers. dP sees only the tables and data letters that the model has, so the payments team still checks each change of the schema.",
   });
   add({
     title: "Mask personal data before it leaves the bank's own systems",

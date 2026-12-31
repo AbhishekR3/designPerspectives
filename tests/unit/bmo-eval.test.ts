@@ -257,7 +257,7 @@ describe("the shipped cases", () => {
     expect(parse(raw.interview, { id: "x", task: "explain", selectors: { element: "payments-service" } }, "explain/x.json")).toThrow(/only for the task "import-level"/);
   });
 
-  it("talk: what was said before is read as dp stores it, only for a round, and the combined hash covers it", async () => {
+  it("talk: what was said before is read as dP stores it, only for a round, and the combined hash covers it", async () => {
     const said = cases.find((c) => c.key === "talk/statement-job-told")!;
     const raw = JSON.parse(fs.readFileSync(file(said), "utf-8")) as { talk: Record<string, unknown> } & Record<string, unknown>;
     const parse =
@@ -326,10 +326,10 @@ describe("the shipped cases", () => {
     }
   });
 
-  it("interview: what dp does not ask, does not take, or would not tell BMO makes the case unusable and says why", async () => {
+  it("interview: what dP does not ask, does not take, or would not tell BMO makes the case unusable and says why", async () => {
     const problemsOf = async (interview: EvalInterview) => (await buildCases(fx, [withInterview(interview)], DEST)).problems.join("\n");
     // C2 opens with the answer of step 1.
-    expect(await problemsOf({ answers: [{ card: "c2:cache", choice: "yes" }] })).toMatch(/c2-told: "interview": dp does not ask "c2:cache" here/);
+    expect(await problemsOf({ answers: [{ card: "c2:cache", choice: "yes" }] })).toMatch(/c2-told: "interview": dP does not ask "c2:cache" here/);
     expect(await problemsOf({ answers: [OWN, { card: "c2:nothing", choice: "yes" }] })).toMatch(/does not ask "c2:nothing"/);
     expect(await problemsOf({ answers: [OWN, { card: "c2:cache", choice: "perhaps" }] })).toMatch(/the answer to "c2:cache": /);
     expect(await problemsOf({ answers: [OWN, { card: "c2:cache", choice: "rename", values: { name: "Session Cache", colour: "red" } }] })).toMatch(/"colour" is not known here/);

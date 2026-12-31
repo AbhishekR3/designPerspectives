@@ -252,7 +252,7 @@ describe("going back and confirming again", () => {
 });
 
 describe("while git runs", () => {
-  it("is refused while dp runs it in the repository of the folder the project is leaving", async () => {
+  it("is refused while dP runs it in the repository of the folder the project is leaving", async () => {
     const dir = hubDir();
     const repo = initRepo(repoDir());
     const { here } = serve(dir);

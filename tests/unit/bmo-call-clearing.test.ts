@@ -46,9 +46,9 @@ function slowProgram() {
 describe("a command", () => {
   it.each([
     ...MANIFESTS.map(([what, js]): [string, string] => [`the manifest was ${what}`, js]),
-    ["the answer says that it is for another prompt", `${FS} fs.writeFileSync("result.json", JSON.stringify({ dp: "0123456789ab", ...${ANSWER} }));`],
-    ["the answer names something that is no prompt", `${FS} fs.writeFileSync("result.json", JSON.stringify({ dp: "mine", ...${ANSWER} }));`],
-  ])("a run about a call leaves nothing of dp's own when %s", async (_what, js) => {
+    ["the answer says that it is for another prompt", `${FS} fs.writeFileSync("result.json", JSON.stringify({ dP: "0123456789ab", ...${ANSWER} }));`],
+    ["the answer names something that is no prompt", `${FS} fs.writeFileSync("result.json", JSON.stringify({ dP: "mine", ...${ANSWER} }));`],
+  ])("a run about a call leaves nothing of dP's own when %s", async (_what, js) => {
     const { c, folder } = await app({ bmo: program(`${js} fs.writeFileSync("ran.txt", "");`) });
     const { hash } = await ok(c.post("/api/bmo/preview", CALL));
     await c.post("/api/bmo/run", { ...CALL, hash });
@@ -123,7 +123,7 @@ describe("a hand-off about a call", () => {
   });
 });
 
-describe("a project that brings folders under dp's names", () => {
+describe("a project that brings folders under dP's names", () => {
   it("cannot keep the run log from being cleared, and the folders stay", async () => {
     const { c, folder, testing } = await app();
     fs.mkdirSync(path.join(folder, "call.json"), { recursive: true });
@@ -145,7 +145,7 @@ describe("a project that brings folders under dp's names", () => {
 });
 
 describe("what a crash leaves", () => {
-  it("dp's own temporary files go with the prompt, and without one; nothing else does, and no link is followed", async () => {
+  it("dP's own temporary files go with the prompt, and without one; nothing else does, and no link is followed", async () => {
     const { c, dir, folder } = await app();
     const temps = [".prompt.md.4242.0123456789ab.tmp", ".call.json.4242.0123456789ab.tmp"];
     const kept = [".notes.md.4242.0123456789ab.tmp", ".prompt.md.4242.tmp", "prompt.md.bak"];
@@ -172,7 +172,7 @@ describe("what a crash leaves", () => {
     const { hash } = await ok(c.post("/api/bmo/preview", { ...OTHER, route: "handoff" }));
     const rename = fs.renameSync;
     vi.spyOn(fs, "renameSync").mockImplementation((from, to) => {
-      if (path.basename(String(to)) === "prompt.md") throw new Error("dp was stopped here");
+      if (path.basename(String(to)) === "prompt.md") throw new Error("dP was stopped here");
       rename(from, to);
     });
     vi.spyOn(console, "error").mockImplementation(() => {});

@@ -350,7 +350,7 @@ describe("the size of the page", () => {
     const page = (n: number) => () => singleFileHtml(new Map([...files, ...Array.from({ length: n }, (_, i) => [lazyFile(`/attachments/${i}`), big] as const)]), "Large", { files: true });
     expect(page(3)).toThrow(ExportRefused);
     expect(page(3)).toThrow(
-      /^The export as one file would be 10[0-9]\.\d MB, and dp writes at most 100\.0 MB into one file\. Leave out --single-file: .* folder has no such limit\. Nothing was written\.$/,
+      /^The export as one file would be 10[0-9]\.\d MB, and dP writes at most 100\.0 MB into one file\. Leave out --single-file: .* folder has no such limit\. Nothing was written\.$/,
     );
 
     const { report } = await runOneFile((await smallProject()).dir);

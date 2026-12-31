@@ -358,7 +358,7 @@ describe("keepBoth, field by field", () => {
     const listed = (u: ReturnType<typeof both>) => texts(JSON.parse(u!.v.properties![key]!) as unknown[]);
     expect(listed(both(of(a, b), of(a, b, c), of(b, d)))).toEqual(texts([b, c, d]));
     expect(listed(both(unit({}), of(c), of(d))), "a list neither had").toEqual(texts([c, d]));
-    expect(both(of(a), of(a, c), unit({ [key]: "not a list" })), "a value dp cannot read").toBeNull();
+    expect(both(of(a), of(a, c), unit({ [key]: "not a list" })), "a value dP cannot read").toBeNull();
     if (changed) expect(both(of(a, b), of(changed[0], b), of(changed[1], b))).toBeNull();
     if (changed) expect(both(of(a, b), of(changed[0], b), of(b)), "changed here, taken out there").toBeNull();
   });
@@ -636,7 +636,7 @@ describe("two objects added under one ID", () => {
     ["dp.stickies", '[{"on":"cache"'],
     ["dp.stages", "[{'elementId': 'cache'}]"],
     ["dp.stages", '["cache"]'],
-  ])("does not offer both when a value dp cannot read may mean the draft's object: %s %s", (property, value) => {
+  ])("does not offer both when a value dP cannot read may mean the draft's object: %s %s", (property, value) => {
     const s = after(
       (ws) => createElement(ws, { kind: "container", parentId: "bank", name: "Cache" }),
       (ws) => createElement(ws, { kind: "container", parentId: "shop", name: "Cache" }),
@@ -1648,7 +1648,7 @@ describe("the undo step of an update", () => {
     expect(s.drafts.info(s.id).behind).toBe(0);
   });
 
-  it("is refused, with nothing changed, when the base was changed outside dp", () => {
+  it("is refused, with nothing changed, when the base was changed outside dP", () => {
     const s = edited();
     update(s);
     const file = path.join(s.folder, "base", "designperspectives.json");
@@ -1695,7 +1695,7 @@ describe("the undo step of an update", () => {
   });
 });
 
-describe("a decision file that dp cannot read", () => {
+describe("a decision file that dP cannot read", () => {
   const FILE = "0001-keep-one-store.md";
   const BROKEN = "<<<<<<< HEAD\nnot a decision\n";
   /** A shop whose decision file is broken from the start of the draft. */
@@ -1872,7 +1872,7 @@ describe("another program that writes while a draft is updated", () => {
     expect(baseFiles(s)).toEqual(merged);
   });
 
-  it("the copy keeps the form of files in main that dp did not write", () => {
+  it("the copy keeps the form of files in main that dP did not write", () => {
     const s = prepared();
     fs.writeFileSync(s.main.wsPath, JSON.stringify(JSON.parse(fs.readFileSync(s.main.wsPath, "utf-8"))));
     fs.writeFileSync(path.join(s.main.dir, "decisions", "0002-by-hand.md"), "---\ndate: 2026-12-01\nstatus: accepted\n# Seen by Ben\n---\n\n# By hand\n\nAs it is.");
@@ -1900,7 +1900,7 @@ describe("another program that writes while a draft is updated", () => {
     if (!sub) expect(idx.el("login").description).toBe("Written meanwhile");
   });
 
-  it("in main, and dp has read it by then: the update is refused, and the draft stays as it was", () => {
+  it("in main, and dP has read it by then: the update is refused, and the draft stays as it was", () => {
     const s = prepared();
     const was = filesOf(s.folder);
     meanwhile(() => {
@@ -1914,7 +1914,7 @@ describe("another program that writes while a draft is updated", () => {
     expect(buildIndex(s.draft.workspace).el("api").description).toBe("Written meanwhile");
   });
 
-  it("in main while dp reads it: the next look finds it, and no later edit of dp writes over it", () => {
+  it("in main while dP reads it: the next look finds it, and no later edit of dP writes over it", () => {
     const s = prepared();
     const real = fs.readFileSync;
     let once = true;
@@ -1928,9 +1928,9 @@ describe("another program that writes while a draft is updated", () => {
     }) as typeof fs.readFileSync);
     s.main.load();
     expect(once).toBe(false);
-    s.main.edit(describeAs("store", "Edited in dp"));
+    s.main.edit(describeAs("store", "Edited in dP"));
     const idx = buildIndex(new Project(s.dir).workspace);
-    expect([idx.el("api").description, idx.el("store").description]).toEqual(["Written meanwhile", "Edited in dp"]);
+    expect([idx.el("api").description, idx.el("store").description]).toEqual(["Written meanwhile", "Edited in dP"]);
   });
 
   it("in main while a part of an import is applied: the draft that stays has the main of that apply as its copy", () => {

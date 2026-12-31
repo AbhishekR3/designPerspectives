@@ -93,7 +93,7 @@ describe("dp digest", { timeout: 90_000 }, () => {
     expect(r.stdout).toContain(`Refused:\n  Payments Controller (payments-controller): ${words.problemText("link")}\n`);
   });
 
-  it("status ends with 1 when dp cannot look, and both with 2 without a model", () => {
+  it("status ends with 1 when dP cannot look, and both with 2 without a model", () => {
     const dir = demoDir();
     fs.mkdirSync(path.join(dir, "architecture", "import"), { recursive: true });
     fs.writeFileSync(digestsOf(dir), "a file in the folder's place");

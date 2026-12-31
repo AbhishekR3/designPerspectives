@@ -70,7 +70,7 @@ test.describe("the Roles tab with a stand-in opener", () => {
     await expect(page.getByTestId("open-type-drawio")).toBeVisible();
   });
 
-  test("a list dp did not save on this computer says it does not count, and Save makes it count without a change", async ({ page, server }) => {
+  test("a list dP did not save on this computer says it does not count, and Save makes it count without a change", async ({ page, server }) => {
     // As in a copied project or a file written by hand: the types are listed, and they open nothing until saved here.
     fs.mkdirSync(path.join(server.root, ".dp"), { recursive: true });
     fs.writeFileSync(path.join(server.root, ".dp", OPEN_TYPES_FILE), JSON.stringify({ added: ["drawio"] }) + "\n");

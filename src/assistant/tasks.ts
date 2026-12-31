@@ -523,7 +523,7 @@ function built(template: Template<any>, system: string, ctx: TaskContext, blocks
   extra("stickies", x.stickies, 'Sticky notes, written by people who edit the model (cite one with kind "sticky" and its ID):', "\n");
   extra("comments", x.comments, "", "\n");
   extra("attached-files", x.attachedFiles, ATTACHED_FILES_HEAD, "\n");
-  extra("roles", x.roles, "The project's roles and permissions, as dp acts on them:", "\n");
+  extra("roles", x.roles, "The project's roles and permissions, as dP acts on them:", "\n");
   extra("facts", x.facts, 'Scan facts from dp scan (cite one by its ID, kind "fact"):', "\n");
   extra("digests", x.digests, x.digestsHead ?? "", "\n\n");
   extra("code", x.code, "File excerpts; values that looked secret are shown as •••", "\n\n");
@@ -575,7 +575,7 @@ const feedbackText = (notes: FeedbackNote[], more = 0): string => {
 /** The text to copy back to BMO: what was wrong, by JSON pointer, and what to send again. */
 export function pasteBackText(taskId: TaskId, errors: FieldError[]): string {
   const lines = errors.map((e) => `- ${e.pointer || "(whole answer)"}: ${e.message}`);
-  return [`dp could not use your answer (task ${taskId}, prompt ${PROMPT_VERSION}). Fix these problems and send the whole corrected answer again, in the same format:`, ...lines].join("\n") + "\n";
+  return [`dP could not use your answer (task ${taskId}, prompt ${PROMPT_VERSION}). Fix these problems and send the whole corrected answer again, in the same format:`, ...lines].join("\n") + "\n";
 }
 
 const fail = (taskId: TaskId, output: TaskOutput, errors: FieldError[]): TaskResult & { ok: false } => ({ ok: false, output, errors, pasteBack: pasteBackText(taskId, errors) });
@@ -965,7 +965,7 @@ const challenge: Task<ChallengeInput> = {
   maxOutputTokens: 3_000,
   templateOf: () => TEMPLATES.challenge,
   build(i, ctx) {
-    const lints = i.lints.length ? i.lints.map((l) => `- ${l.replace(/\s+/g, " ").trim()}`).join("\n") + "\n" : "(dp found no problems by rule)\n";
+    const lints = i.lints.length ? i.lints.map((l) => `- ${l.replace(/\s+/g, " ").trim()}`).join("\n") + "\n" : "(dP found no problems by rule)\n";
     return built(
       TEMPLATES.challenge,
       TEMPLATES.challenge.system(ctx.variant ?? "direct"),
@@ -1003,8 +1003,8 @@ export function partText(p: AskPart): string {
     [
       // One part can hold everything where the one turn's shares did not: then there is no other part to speak of.
       p.of === 1
-        ? "dp wrote this block. This is part 1 of 1: it holds the material of the whole question."
-        : `dp wrote this block. The question needs more material than fits in one request, so it was split. This is part ${p.index} of ${p.of}.`,
+        ? "dP wrote this block. This is part 1 of 1: it holds the material of the whole question."
+        : `dP wrote this block. The question needs more material than fits in one request, so it was split. This is part ${p.index} of ${p.of}.`,
       "This part covers:",
       ...p.covers.map(coveredLine),
       ...othersLines(p),
@@ -1017,7 +1017,7 @@ function partsText(parts: AskCombine["parts"], usable: ReadonlySet<number>): str
   const names = (c: { id: string; name: string }[]) => c.map((x) => `${JSON.stringify(x.name.replace(/\s+/g, " ").trim().slice(0, 100))} (${x.id})`).join(", ");
   return (
     [
-      `dp wrote this block. The question was split into ${parts.length} parts, each answered on its own. They covered:`,
+      `dP wrote this block. The question was split into ${parts.length} parts, each answered on its own. They covered:`,
       ...parts.map((p) => `- part ${p.index}: ${names(p.covers)}${usable.has(p.index) ? "" : ". No statement of its answer could be used: say that this is missing."}`),
     ].join("\n") + "\n"
   );
@@ -1035,7 +1035,7 @@ function buildCombine(question: string, c: AskCombine, ctx: TaskContext): BuiltP
   const blocks: PackBlockInput[] = [
     {
       name: EARLIER_ANSWERS,
-      head: "One statement per line: its number (part.statement), how dp rated it, then its text.",
+      head: "One statement per line: its number (part.statement), how dP rated it, then its text.",
       items: lines.map(({ key, rank, text, ...answer }) => ({
         key: `answer:${key}`,
         what: `statement ${key} (${RATED[answer.status]})`,
@@ -1132,7 +1132,7 @@ function helpItem(s: HelpSectionInput, n: number): PackItem {
 
 const help: Task<HelpInput> = {
   id: "help",
-  title: "Ask about dp",
+  title: "Ask about dP",
   promptVersion: PROMPT_VERSION,
   output: "text",
   maxOutputTokens: 2_000,
@@ -1422,7 +1422,7 @@ export function sizeRefusal(task: { id: TaskId }, estTokens: number, ctx: Pick<T
   if (ctx.notBuiltTokens !== undefined) {
     const all = estTokens + ctx.notBuiltTokens;
     const narrow = ctx.narrow ?? NARROW[task.id];
-    const text = `The prompt would be about ${all.toLocaleString("en-US")} tokens, far more than dp sends about one call, at once or in pieces. ${narrow}`;
+    const text = `The prompt would be about ${all.toLocaleString("en-US")} tokens, far more than dP sends about one call, at once or in pieces. ${narrow}`;
     return new BmoError("too-large", text, { tooLarge: { estTokens: all, limit: limit ?? null, limits: ctx.limits ?? null, narrow } });
   }
   const over = limit !== undefined && estTokens > limit;

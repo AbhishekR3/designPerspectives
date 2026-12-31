@@ -810,7 +810,7 @@ function toldBy(fx: EvalFixture, c: EvalCase, said: EvalInterview): Pick<PlanOpt
   };
   for (const { card, ...answer } of said.answers ?? []) {
     const asked = plan.sections.flatMap((s) => s.cards).find((x) => x.id === card);
-    if (!asked) return no(`dp does not ask ${JSON.stringify(card)} here`);
+    if (!asked) return no(`dP does not ask ${JSON.stringify(card)} here`);
     save({ answers: { [card]: { ...answer, of: asked.of } } }, `the answer to ${JSON.stringify(card)}`);
   }
   if (said.context) save({ context: Object.fromEntries(Object.entries(said.context).map(([id, text]) => [id, { text }])) }, "the context");
@@ -1112,7 +1112,7 @@ export function evalFolder(dpDir: string, parts: string[] = [], create = false):
       st = lstat(next);
     }
     if (!st) break;
-    if (st.isSymbolicLink()) throw new EvalError(`${next} is a link; dp does not write or delete through links. Remove the link and run again.`);
+    if (st.isSymbolicLink()) throw new EvalError(`${next} is a link; dP does not write or delete through links. Remove the link and run again.`);
     if (!st.isDirectory()) throw new EvalError(`${next} is not a folder. Move it away and run again.`);
     cur = next;
     depth++;
@@ -1127,7 +1127,7 @@ export function evalFolder(dpDir: string, parts: string[] = [], create = false):
     } catch (e) {
       throw new EvalError(`Cannot check ${cur}: ${(e as Error).message}`);
     }
-    if (real !== expected) throw new EvalError(`${cur} leads to ${real}, outside ${expected}; dp does not write or delete through links.`);
+    if (real !== expected) throw new EvalError(`${cur} leads to ${real}, outside ${expected}; dP does not write or delete through links.`);
   }
   return path.join(root, ...names);
 }

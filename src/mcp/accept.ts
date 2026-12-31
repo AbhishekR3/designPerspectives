@@ -67,7 +67,7 @@ export function shownBefore(place: Place, agent: AgentIdentity, at: Exclude<Stan
     `- It may read ${role.cannotSee.length ? `the project, but not what has one of these tags: ${role.cannotSee.join(", ")}` : "everything in the project"}.`,
     `- ${mayChange(agent, role)}`,
     `- ${texts.NEVER}`,
-    `- ${wanted.code === null ? "It gets nothing of the code: dp has no code folder for this project." : `It may search the code in ${wanted.code}`}`,
+    `- ${wanted.code === null ? "It gets nothing of the code: dP has no code folder for this project." : `It may search the code in ${wanted.code}`}`,
   ].map(terminalLine);
 }
 

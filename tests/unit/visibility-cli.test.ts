@@ -402,7 +402,7 @@ describe("dp context --as and dp bmo run --as", { timeout: 60_000 }, () => {
     expect(dp("context", "api", root).status).toBe(0);
   });
 
-  it("a prompt for one's own agent is built from what the role sees, and dp reads no answer from the project's folder for it", async () => {
+  it("a prompt for one's own agent is built from what the role sees, and dP reads no answer from the project's folder for it", async () => {
     const root = await withCode();
     const run = (...args: string[]) => dp("bmo", "run", "explain", root, "--element", "api", "--as", "guest", ...args);
     const preview = run("--show-prompt");

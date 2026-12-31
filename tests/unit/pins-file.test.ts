@@ -73,7 +73,7 @@ describe("the list as it is read and written", () => {
     expect(Object.keys(sidecarData({ ...sc, pinned: [] }))).not.toContain("pinned");
   });
 
-  it("stands after dp's other parts and before what dp does not know", () => {
+  it("stands after dP's other parts and before what dP does not know", () => {
     const sc = parseSidecar(JSON.stringify({ xOther: 1, pinned: ["landscape"], version: 1, tagGroups: [], rules: { presets: ["structure"] } }));
     expect(Object.keys(sidecarData(sc)).slice(-3)).toEqual(["rules", "pinned", "xOther"]);
   });

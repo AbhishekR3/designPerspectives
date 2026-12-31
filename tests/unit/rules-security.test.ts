@@ -315,7 +315,7 @@ describe("sensitive data that is not encrypted", () => {
     }
   });
 
-  it("a stored list that is too long, or has too long a name in it, does not count: dp's own does", () => {
+  it("a stored list that is too long, or has too long a name in it, does not count: dP's own does", () => {
     const targets = (technologies: string[], technology: string): string[] =>
       saidBy(run(model(over(technology)), readRules({ rules: { presets: ["security-basics"], overrides: { [rule]: { params: { technologies } } } } })), rule).targets;
     const names = (n: number): string[] => ["SQL", ...Array.from({ length: n - 1 }, (_, i) => `Old ${i}`)];

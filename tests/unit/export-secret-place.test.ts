@@ -157,7 +157,7 @@ describe("an ID that may be a secret itself", () => {
 });
 
 describe("the mark of a flagged text", () => {
-  it("is the same for as long as the text is, in each export that this dp makes, and another one once the text is changed", async () => {
+  it("is the same for as long as the text is, in each export that this dP makes, and another one once the text is changed", async () => {
     const { dir, ids } = await smallProject();
     const c = served(dir);
     await ok(c.patch(`/api/elements/${ids.web}`, { notes: `Uses ${key(1)}` }));

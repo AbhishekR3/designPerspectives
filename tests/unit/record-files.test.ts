@@ -68,7 +68,7 @@ const legacyOf = (root: string, k: Kind) => `${k.folder(root)}.json`;
 const oldText = (k: Kind) => JSON.stringify({ [k.key]: [k.record(`${k.prefix}-0000000001`, "old")] });
 const ignored = (k: Kind) => ({
   file: `architecture/${k.name}.json`,
-  reason: `${k.name}.json from an earlier dp is beside ${k.name}/ and is ignored; copy any ${k.unit}s you need by hand, then delete it.`,
+  reason: `${k.name}.json from an earlier dP is beside ${k.name}/ and is ignored; copy any ${k.unit}s you need by hand, then delete it.`,
 });
 
 /** Every file under `architecture/` with its bytes, to show that nothing on disk changed. */
@@ -85,7 +85,7 @@ function snapshot(root: string): Record<string, string> {
   return out;
 }
 
-describe.each(KINDS)("the single $name.json of an earlier dp", (k) => {
+describe.each(KINDS)("the single $name.json of an earlier dP", (k) => {
   it("a GET while it is not split yet changes nothing on disk", async () => {
     const dir = demoDir();
     fs.writeFileSync(legacyOf(dir, k), oldText(k));
@@ -206,7 +206,7 @@ describe("an old comments.json with many threads", () => {
   });
 });
 
-describe.each(KINDS)("a $name record file dp cannot read", (k) => {
+describe.each(KINDS)("a $name record file dP cannot read", (k) => {
   const id = `${k.prefix}-00000000aa`;
   const cases: [string, () => string, string][] = [
     ["is not valid JSON", () => '{"id": ', "it is not valid JSON"],
@@ -224,7 +224,7 @@ describe.each(KINDS)("a $name record file dp cannot read", (k) => {
       const list = await ok(c.get(api(k)));
       expect(list[k.key].map((r: any) => r.id)).toEqual([good.id]);
       expect(list.unreadable).toEqual([{ file: `architecture/${k.name}/${id}.json`, reason }]);
-      const message = `architecture/${k.name}/${id}.json could not be read, so dp will not write over it. Fix or remove the file.`;
+      const message = `architecture/${k.name}/${id}.json could not be read, so dP will not write over it. Fix or remove the file.`;
       for (const r of await Promise.all(k.writes(c, id))) {
         expect(r.status).toBe(422);
         expect(r.json().detail).toBe(message);
@@ -250,7 +250,7 @@ describe("the checklist's own cases", () => {
     try {
       const store = new ChecklistStore(folder);
       expect(() => store.add({ text: "new", author: "A" })).toThrow(
-        "architecture/checklist.json (from an earlier dp) could not be split into one file per item: a file could not be written or renamed (EACCES). Nothing was changed; dp tries again on the next change.",
+        "architecture/checklist.json (from an earlier dP) could not be split into one file per item: a file could not be written or renamed (EACCES). Nothing was changed; dP tries again on the next change.",
       );
       expect(fs.readFileSync(legacy, "utf-8")).toBe(text);
       expect(fs.readdirSync(folder)).toEqual([]);

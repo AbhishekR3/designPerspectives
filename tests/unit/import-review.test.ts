@@ -413,7 +413,7 @@ describe("review state", () => {
     expect("typed" in item() || "answeredBy" in item()).toBe(false);
   });
 
-  it("an item of Approve all waits when dp could not check it, and is accepted when it could", () => {
+  it("an item of Approve all waits when dP could not check it, and is accepted when it could", () => {
     const s = setup();
     const seed = { cards: ["c2:x"], by: null, answeredBy: [], typed: [], all: true as const };
     const f = sampleImport();
@@ -506,7 +506,7 @@ describe("accept and reject", () => {
     expect(draftChanges(s, id)).not.toContain("el:database");
   });
 
-  it("a reject that has changed the draft is written in the review too, also when another dp takes the lock over in between; before that, nothing is changed", () => {
+  it("a reject that has changed the draft is written in the review too, also when another dP takes the lock over in between; before that, nothing is changed", () => {
     const s = setup();
     const id = run(s, bigImport());
     const lock = path.join(s.dir, LOCK_FOLDER);
@@ -537,7 +537,7 @@ describe("accept and reject", () => {
     };
     const before = [filesOf(draftFolder(s, id)), readReview(s.main.dir, id)];
     for (const decision of ["accepted", "rejected"] as const) {
-      expect(() => decide(decision, "read"), decision).toThrow("Saving this took so long that another dp began to save this project. Nothing was changed. Try again.");
+      expect(() => decide(decision, "read"), decision).toThrow("Saving this took so long that another dP began to save this project. Nothing was changed. Try again.");
       expect([filesOf(draftFolder(s, id)), readReview(s.main.dir, id)], decision).toEqual(before);
       fs.rmSync(lock, { recursive: true });
     }

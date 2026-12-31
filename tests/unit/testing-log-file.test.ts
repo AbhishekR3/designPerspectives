@@ -61,7 +61,7 @@ const paused = async (session: TestSession) => (await until(session, (s) => s.he
 const bp = { id: "b1", on: { type: "relationship", id: PAY } };
 
 describe("the log file", () => {
-  test("is not made by starting dp, also when it is switched on and no call comes", async () => {
+  test("is not made by starting dP, also when it is switched on and no call comes", async () => {
     const dir = demoDir();
     const file = path.join(dir, ".dp", LOG_FILE);
     fs.mkdirSync(path.dirname(file), { recursive: true });

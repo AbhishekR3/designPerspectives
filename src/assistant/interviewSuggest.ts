@@ -489,7 +489,7 @@ class Cards {
       for (const [key, n] of counts) out.set(this.#home(key), (out.get(this.#home(key)) ?? 0) + n);
       return out;
     };
-    for (const [section, n] of sums(this.#aside)) this.note(section, `${n} of BMO's suggestions ${n === 1 ? "is about something" : "are about things"} dp does not ask about now.`, 1);
+    for (const [section, n] of sums(this.#aside)) this.note(section, `${n} of BMO's suggestions ${n === 1 ? "is about something" : "are about things"} dP does not ask about now.`, 1);
     for (const [section, n] of sums(this.#more)) this.note(section, `${n} more ${n === 1 ? "is" : "are"} not shown.`, 2);
     const order = new Map(["", ...this.base.sections.map((s) => s.id)].map((id, n) => [id, n]));
     return {

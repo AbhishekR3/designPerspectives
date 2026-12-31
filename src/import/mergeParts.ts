@@ -315,7 +315,7 @@ class Merger {
       this.#proposed ??= this.#objects.map((k) => k.value);
       const found = this.#on.resolve(end, this.#proposed);
       if (found !== null && this.#known(found)) return { id: found };
-      return { why: `dp finds no object for the candidate ${quoted(end)}, in the answers of the parts or in the model` };
+      return { why: `dP finds no object for the candidate ${quoted(end)}, in the answers of the parts or in the model` };
     }
     return { why: `${quoted(end)} is neither in the answers of the parts nor in the model` };
   }

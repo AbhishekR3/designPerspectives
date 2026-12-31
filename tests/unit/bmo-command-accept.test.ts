@@ -155,7 +155,7 @@ describe("accepting through the server", () => {
 });
 
 describe("the acceptance file", () => {
-  it("is outside the project, next to dp's key folder, mode 0600, with stable bytes", async () => {
+  it("is outside the project, next to dP's key folder, mode 0600, with stable bytes", async () => {
     const dir = demoDir();
     await ok(client(dir).put("/api/bmo/settings", { enabled: true, backend: "command", command: { argv: ["my-agent"] } }));
     const file = acceptedCommandsFile();

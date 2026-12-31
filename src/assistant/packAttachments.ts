@@ -115,14 +115,14 @@ export const PICK_MAX_BYTES = 262_144;
 export const PICK_NOT_ATTACHED = "That path is not a file on your computer attached to what you ask about, so BMO does not read it.";
 /** Wave 15b: an import's prompt that is written for the person's own agent or chat app never holds a file of theirs. */
 export const PICK_DIRECT_ONLY = "A file on this computer goes into an import only on a direct run. Your own agent can open it itself.";
-export const PICK_NOT_HERE = "BMO reads a file on your computer only when dp runs on this computer (one project, not a hub) and you use it from a browser there. Attach the file to dp instead.";
+export const PICK_NOT_HERE = "BMO reads a file on your computer only when dP runs on this computer (one project, not a hub) and you use it from a browser there. Attach the file to dP instead.";
 export const PICK_SIGN_IN =
-  "With sign-in on, BMO reads a file on this computer only for someone who holds the hub permission `bmo.settings`: the file is read with the rights of the account that runs dp.";
+  "With sign-in on, BMO reads a file on this computer only for someone who holds the hub permission `bmo.settings`: the file is read with the rights of the account that runs dP.";
 export const PICK_NOT_TEXT = `BMO reads only text files from your computer (${PICK_TEXT.map((e) => `.${e}`).join(", ")}).`;
 export const PICK_TOO_LARGE = `The file is larger than 256 KB (${PICK_MAX_BYTES.toLocaleString("en-US")} bytes), so BMO does not read it.`;
 export const PICK_HIDDEN = "The file is hidden or in a hidden folder (a name starting with a dot), so BMO does not read it.";
 /** Its own folders hold accounts, settings and prompts, one about an observed call among them (Wave 29). */
-export const PICK_OWN = "The file is in one of dp's own folders of this project (architecture/ or .dp/), so BMO does not read it.";
+export const PICK_OWN = "The file is in one of dP's own folders of this project (architecture/ or .dp/), so BMO does not read it.";
 export const PICK_NOT_UTF8 = "The file is not plain UTF-8 text, so BMO does not read it.";
 
 /**
@@ -139,7 +139,7 @@ function liesIn(real: string, folders: readonly string[]): boolean {
       if (dir === path.dirname(dir)) return false;
     }
   } catch {
-    throw new ModelError("dp could not read the file.");
+    throw new ModelError("dP could not read the file.");
   }
 }
 
@@ -175,11 +175,11 @@ export function readPickedFile(stored: string, home?: string, projectDir?: strin
   try {
     fd = fs.openSync(real, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
   } catch {
-    throw new ModelError("dp could not read the file.");
+    throw new ModelError("dP could not read the file.");
   }
   try {
     const now = fs.fstatSync(fd);
-    if (!now.isFile() || now.dev !== stat.dev || now.ino !== stat.ino) throw new ModelError("The file changed while dp checked it, so BMO does not read it. Try again.");
+    if (!now.isFile() || now.dev !== stat.dev || now.ino !== stat.ino) throw new ModelError("The file changed while dP checked it, so BMO does not read it. Try again.");
     if (now.size > PICK_MAX_BYTES) throw new ModelError(PICK_TOO_LARGE);
     const buf = Buffer.alloc(PICK_MAX_BYTES + 1);
     let got = 0;
@@ -191,7 +191,7 @@ export function readPickedFile(stored: string, home?: string, projectDir?: strin
     bytes = buf.subarray(0, got);
   } catch (e) {
     if (e instanceof ModelError) throw e;
-    throw new ModelError("dp could not read the file.");
+    throw new ModelError("dP could not read the file.");
   } finally {
     fs.closeSync(fd);
   }
@@ -456,7 +456,7 @@ export function attachedFiles(ws: Workspace, scope: AttachmentScope, store: Atta
       if (!info) return notStored();
       if (info.type !== "text" || (stored && stored.type !== "text")) {
         notSent++;
-        return "not sent (dp does not send images, PDFs or Office files)";
+        return "not sent (dP does not send images, PDFs or Office files)";
       }
       const denied = deniedName(name);
       if (denied) {
@@ -472,8 +472,8 @@ export function attachedFiles(ws: Workspace, scope: AttachmentScope, store: Atta
       try {
         read = store!.read(hash);
       } catch {
-        leftOut.push({ what: contentsOf, reason: "not opened: the stored file does not match its sha256 (it was changed outside dp)", block });
-        return "not sent (the stored file does not match its sha256: it was changed outside dp)";
+        leftOut.push({ what: contentsOf, reason: "not opened: the stored file does not match its sha256 (it was changed outside dP)", block });
+        return "not sent (the stored file does not match its sha256: it was changed outside dP)";
       }
       if (!read) return notStored();
       const key = `${ATTACHMENT_KEY}${hash}`;
@@ -496,13 +496,13 @@ export function attachedFiles(ws: Workspace, scope: AttachmentScope, store: Atta
   if (notSent)
     leftOut.push({
       what: `${plural(notSent, "attachment")}, contents not sent`,
-      reason: "left out on purpose: images, PDFs and Office files are listed only (dp cannot check them for secrets)",
+      reason: "left out on purpose: images, PDFs and Office files are listed only (dP cannot check them for secrets)",
       block,
     });
   if (onComputer)
     leftOut.push({
       what: `${plural(onComputer, "attachment")} on the person's computer, not read`,
-      reason: "left out on purpose: dp reads a file on the person's computer only when the person picks it for one question (it is listed by its file name only)",
+      reason: "left out on purpose: dP reads a file on the person's computer only when the person picks it for one question (it is listed by its file name only)",
       block,
     });
   const list: PackItem = { key: "attached-files", what: "the list of attached files", text: lines.join("\n") + "\n", kind: "attachments", listed };

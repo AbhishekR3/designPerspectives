@@ -121,13 +121,13 @@ const WEB_PAGE_REFUSED = "Web pages and XML files cannot be attached: a saved pa
 const MARKUP_REFUSED = 'The file starts with "<", like a web page, SVG or XML file, so it cannot be attached as text: a browser can run script in those.';
 const MACROS_REFUSED = "Office files with macros cannot be attached: macros are programs. Save the file without macros (as .docx, .xlsx or .pptx).";
 const OLD_OFFICE_REFUSED =
-  "Older Office files (.doc, .xls, .ppt) and password-protected Office files cannot be attached: dp cannot check them for macros. Save the file as .docx, .xlsx or .pptx, without a password.";
-const ARCHIVE_REFUSED = "Archives (such as .zip) cannot be attached: dp cannot look inside them. Attach the files themselves.";
+  "Older Office files (.doc, .xls, .ppt) and password-protected Office files cannot be attached: dP cannot check them for macros. Save the file as .docx, .xlsx or .pptx, without a password.";
+const ARCHIVE_REFUSED = "Archives (such as .zip) cannot be attached: dP cannot look inside them. Attach the files themselves.";
 const PROGRAM_REFUSED = "Programs, installers and shortcuts cannot be attached.";
 const SCRIPT_REFUSED = "Scripts cannot be attached: they are programs. To share a script's text, save it as a .txt file.";
-const ZIP_UNREADABLE = "dp cannot read this Office file: its zip directory is damaged, split into parts, or uses zip64. Save it again from Word, Excel or PowerPoint.";
-const MIXED_OFFICE = "The file holds the parts of more than one kind of Office file, so dp cannot tell what it is.";
-const KINDS = "dp attaches PNG, JPEG, GIF and WebP images, PDF files, Word, Excel and PowerPoint files (.docx, .xlsx, .pptx), and text files (.txt, .md, .csv, .json).";
+const ZIP_UNREADABLE = "dP cannot read this Office file: its zip directory is damaged, split into parts, or uses zip64. Save it again from Word, Excel or PowerPoint.";
+const MIXED_OFFICE = "The file holds the parts of more than one kind of Office file, so dP cannot tell what it is.";
+const KINDS = "dP attaches PNG, JPEG, GIF and WebP images, PDF files, Word, Excel and PowerPoint files (.docx, .xlsx, .pptx), and text files (.txt, .md, .csv, .json).";
 const READ_ONLY = "This server is read-only: nothing can be attached or removed.";
 
 /** File name extensions refused with a reason of their own (any other extension not on the list gets KINDS). */
@@ -173,7 +173,7 @@ const REFUSED_NAMES: readonly (readonly [readonly string[], string])[] = [
   ],
 ];
 
-const refusedName = (ext: string): string => REFUSED_NAMES.find(([exts]) => exts.includes(ext))?.[1] ?? `dp cannot attach ${ext.length <= 12 ? `.${ext} files` : "files of this kind"}. ${KINDS}`;
+const refusedName = (ext: string): string => REFUSED_NAMES.find(([exts]) => exts.includes(ext))?.[1] ?? `dP cannot attach ${ext.length <= 12 ? `.${ext} files` : "files of this kind"}. ${KINDS}`;
 
 // ---------------------------------------------------------------- file names
 
@@ -197,7 +197,7 @@ export const extensionOf = nameExtension;
  *  list. The bytes must agree with it (`attachmentType`). */
 export function typeOfFileName(name: string): AttachmentType {
   const ext = extensionOf(name);
-  if (!ext) throw new AttachmentError(`The file name "${name}" has no extension (such as .png or .pdf), so dp cannot tell what the file should be.`);
+  if (!ext) throw new AttachmentError(`The file name "${name}" has no extension (such as .png or .pdf), so dP cannot tell what the file should be.`);
   const type = ATTACHMENT_TYPES.find((t) => ATTACHMENT_TYPE_INFO[t].names.includes(ext));
   if (!type) throw new AttachmentError(refusedName(ext));
   return type;
@@ -664,7 +664,7 @@ export class AttachmentStore {
     const info = this.info(hash);
     if (!info) return null;
     const bytes = readRegular(this.fileFor(info.hash, info.type), MAX_FILE_BYTES);
-    const changed = () => new AttachmentError(`The stored file ${info.hash}.${info.ext} does not match its name: it was changed outside dp. Remove it, then attach the file again.`);
+    const changed = () => new AttachmentError(`The stored file ${info.hash}.${info.ext} does not match its name: it was changed outside dP. Remove it, then attach the file again.`);
     if (!bytes) {
       this.listing = null;
       if (!this.has(hash)) return null; // removed since it was listed
@@ -688,7 +688,7 @@ export class AttachmentStore {
 
   private writable(): void {
     if (this.readOnly) throw new AttachmentError(READ_ONLY);
-    if (this.folder() === "unusable") throw new AttachmentError(`${this.shown} is not a folder (it may be a link), so dp does not write files there.`);
+    if (this.folder() === "unusable") throw new AttachmentError(`${this.shown} is not a folder (it may be a link), so dP does not write files there.`);
   }
 
   /**

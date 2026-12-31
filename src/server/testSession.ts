@@ -200,7 +200,7 @@ function addNote(call: TestCall, note: string): void {
 const REQUEST_TOO_LARGE = "request body over 1 MB: passed through without pausing";
 const REPLY_TOO_LARGE = "reply body over 1 MB: passed through without pausing";
 const CALLER_LEFT = "the caller left before the reply ended";
-const BROKE = "something went wrong in dp, so it ended this call";
+const BROKE = "something went wrong in dP, so it ended this call";
 
 export class TestSession {
   private readonly now: () => number;
@@ -293,7 +293,7 @@ export class TestSession {
       ensureGitignored(this.opts.root);
       atomicWrite(path.join(dir, FILE), JSON.stringify(data, null, 2) + "\n", 0o600);
     } catch (e) {
-      throw new ModelError(`This holds until dp stops, but it could not be saved: ${whyNotWritten(e)}.`);
+      throw new ModelError(`This holds until dP stops, but it could not be saved: ${whyNotWritten(e)}.`);
     }
   }
 
@@ -745,7 +745,7 @@ export class TestSession {
     try {
       target = checkTarget(p.group.target, this.allowHosts);
     } catch (e) {
-      return plain(res, 502, `dp does not forward this call: ${(e as Error).message}`, "refused");
+      return plain(res, 502, `dP does not forward this call: ${(e as Error).message}`, "refused");
     }
     const head: RawMessage = { method: req.method ?? "GET", path: req.url ?? "/", headers: headerPairs(req), body: NO_BODY };
     const encoded = req.headers["content-encoding"] && req.headers["content-encoding"] !== "identity";
@@ -832,7 +832,7 @@ export class TestSession {
     const status = why === "timeout" ? 504 : 502;
     const answered = why === "wrong answer";
     if (client) {
-      const text = answered ? `dp cannot pass on the answer of ${rec.target.origin}` : `dp could not reach ${rec.target.origin}`;
+      const text = answered ? `dP cannot pass on the answer of ${rec.target.origin}` : `dP could not reach ${rec.target.origin}`;
       plain(client.res, status, `${text}: ${e.message}`, why === "timeout" ? "timeout" : "unreachable");
     }
     rec.call.status = status;
@@ -1087,7 +1087,7 @@ export class TestSession {
   /** Close every point and let every paused call and waiting page go. */
   async close(): Promise<void> {
     this.closed = true;
-    for (const r of this.recs) r.resolve?.({ do: "auto", note: "released: dp is stopping" });
+    for (const r of this.recs) r.resolve?.({ do: "auto", note: "released: dP is stopping" });
     if (this.sweep) clearInterval(this.sweep);
     this.sweep = null;
     this.hush();

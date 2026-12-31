@@ -31,7 +31,7 @@ const tree = (dir: string): string[] =>
     .map((p) => (fs.lstatSync(p).isFile() ? `${p}\n${fs.readFileSync(p, "latin1")}` : p));
 
 describe("making a repository", () => {
-  it("makes a plain one with no commit, no hooks and an ID, that dp can commit to", async () => {
+  it("makes a plain one with no commit, no hooks and an ID, that dP can commit to", async () => {
     const dir = shop();
     const { id } = makeOwnRepository(dir);
     expect(isMadeId(id)).toBe(true);
@@ -69,7 +69,7 @@ describe("making a repository", () => {
       const dir = shop();
       make(path.join(dir, ".git"));
       const before = tree(dir);
-      expect(ownRepositoryProblem(dir), kind).toBe("This folder has a .git already, so dp makes no history of its own there.");
+      expect(ownRepositoryProblem(dir), kind).toBe("This folder has a .git already, so dP makes no history of its own there.");
       expect(() => makeOwnRepository(dir), kind).toThrow("This folder has a .git already");
       expect(tree(dir), kind).toEqual(before);
     }
@@ -96,7 +96,7 @@ describe("making a repository", () => {
   it("says so when git is not there", () => {
     const dir = shop();
     vi.stubEnv("PATH", tmpDir());
-    expect(ownRepositoryProblem(dir)).toMatch(/^Git is not installed on the computer that runs dp, or dp cannot find it/);
+    expect(ownRepositoryProblem(dir)).toMatch(/^Git is not installed on the computer that runs dP, or dP cannot find it/);
     expect(() => makeOwnRepository(dir)).toThrow(/^Git is not installed/);
     expect(fs.existsSync(path.join(dir, ".git"))).toBe(false);
   });
@@ -115,7 +115,7 @@ describe("making a repository", () => {
     expect(tree(dir)).toEqual(mine);
   });
 
-  it("takes the repository away again when dp could not commit to it", () => {
+  it("takes the repository away again when dP could not commit to it", () => {
     const bare = tmpDir(); // no model in it
     put(bare, "notes.txt", "mine\n");
     const before = tree(bare);
@@ -139,7 +139,7 @@ describe("making a repository", () => {
       if (String(p).endsWith(".git") && !fs.existsSync(p)) fs.cpSync(path.dirname(theirs), String(p), { recursive: true });
       return mkdir(p, o);
     });
-    expect(() => makeOwnRepository(dir)).toThrow("This folder has a .git already, so dp makes no history of its own there.");
+    expect(() => makeOwnRepository(dir)).toThrow("This folder has a .git already, so dP makes no history of its own there.");
     expect(fs.readdirSync(path.join(dir, ".git"))).toEqual(["HEAD"]);
     vi.restoreAllMocks();
     // One that came in the place of the one dp made.
@@ -189,7 +189,7 @@ describe("what a removal with files does to the history", () => {
     return h;
   };
 
-  it("goes when dp made it and only the model is in it; there may be no commit yet", async () => {
+  it("goes when dP made it and only the model is in it; there may be no commit yet", async () => {
     const { dir, id } = await owned();
     expect(kept(dir, id)).toEqual({ commits: 1, notPushed: 1, goes: true, state: STATE });
     const fresh = shop();
@@ -250,7 +250,7 @@ describe("what a removal with files does to the history", () => {
     }
   });
 
-  it("is not misled by what dp was started with for git", async () => {
+  it("is not misled by what dP was started with for git", async () => {
     const { dir, id } = await owned();
     put(dir, "notes.txt", "mine\n");
     git(dir, "add", "notes.txt");
@@ -274,13 +274,13 @@ describe("what a removal with files does to the history", () => {
     }
   });
 
-  it("stays when dp did not make it, when the hub does not say so, or when the folder is outside the hub", async () => {
+  it("stays when dP did not make it, when the hub does not say so, or when the folder is outside the hub", async () => {
     const { dir, id } = await owned();
-    expect(kept(dir)).toMatchObject({ goes: false, why: "The hub has no record that dp made it.", commits: 1 });
-    expect(kept(dir, "0".repeat(32))).toMatchObject({ goes: false, why: "The hub has no record that dp made it." });
+    expect(kept(dir)).toMatchObject({ goes: false, why: "The hub has no record that dP made it.", commits: 1 });
+    expect(kept(dir, "0".repeat(32))).toMatchObject({ goes: false, why: "The hub has no record that dP made it." });
     expect(kept(dir, id, false)).toMatchObject({ goes: false, why: "The project's folder is outside the hub." });
     fs.rmSync(path.join(dir, ".git", "dp-made"));
-    expect(kept(dir, id)).toMatchObject({ goes: false, why: "dp did not make it." });
+    expect(kept(dir, id)).toMatchObject({ goes: false, why: "dP did not make it." });
   });
 
   const foreign: Record<string, (dir: string) => void> = {
@@ -369,7 +369,7 @@ describe("what a removal with files does to the history", () => {
     for (const file of ["shallow", "info/grafts"]) {
       const { dir, id } = await owned();
       put(dir, `.git/${file}`, `${head(dir)}\n`);
-      expect(kept(dir, id), file).toMatchObject({ goes: false, why: "Only a part of its history is there, so dp cannot see all of it." });
+      expect(kept(dir, id), file).toMatchObject({ goes: false, why: "Only a part of its history is there, so dP cannot see all of it." });
     }
   });
 

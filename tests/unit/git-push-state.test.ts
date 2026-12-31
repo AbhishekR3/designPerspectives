@@ -69,7 +69,7 @@ describe("looking at a project", () => {
 });
 
 describe("what waits, and when it was last pushed", () => {
-  it("a push from a terminal counts as one of dp's, a fetch or a clone does not", async () => {
+  it("a push from a terminal counts as one of dP's, a fetch or a clone does not", async () => {
     const { dir, bare } = await shopAndServer();
     git(dir, "push", "-q", "origin", "main");
     const { known, lastPush } = state(dir);

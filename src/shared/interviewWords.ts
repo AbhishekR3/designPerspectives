@@ -31,7 +31,7 @@ const ABOUT: Readonly<Record<string, string>> = {
   glossary: "words of the project",
   audience: "who reads the diagrams",
   material: "documents about the system",
-  closed: "files dp must not open",
+  closed: "files dP must not open",
   folders: "folders that were left out",
   exclude: "folders to leave out",
 };
@@ -44,7 +44,7 @@ const SUFFIXES: readonly [suffix: string, words: string, on: RegExp][] = [
   ["~files", "files to open first in", /^(c3:|el:)./],
 ];
 
-const UNKNOWN = "something dp does not know any more";
+const UNKNOWN = "something dP does not know any more";
 
 /** What comes from BMO. An end of a line stands in the ID as a slug alone, which is all there is to say of it here. */
 function bmoWords(id: string): string | null {

@@ -18,7 +18,7 @@ export const CALL_STATE_LABEL: Record<TestCall["state"], string> = {
 /** Why a message shows no body. One that went straight through is not kept, which is not the same as none; the call's note says so of the request or of the reply. */
 export const noBodyText = (which: "request" | "reply", note: string | undefined): string =>
   (which === "request" ? /\brequest body (?:over [^;]*: |is )passed through/ : /\breply body over [^;]*: passed through|\bevent stream is passed through/).test(note ?? "")
-    ? "The body was passed through, so dp does not have it."
+    ? "The body was passed through, so dP does not have it."
     : "No body.";
 
 export const isPaused = (c: TestCall) => c.state === "held-request" || c.state === "held-response";
@@ -86,7 +86,7 @@ export function testButtonTitle(mode: { available: boolean; canPause: boolean; r
 
 /** Said once in a browser, when its first intercept point opened. */
 export const FIRST_POINT_NOTICE =
-  "An intercept point is open: dp now listens on a port of this computer and forwards the calls it gets there to the target's address.\n" +
-  "Only targets on this computer are allowed, unless dp was started with --allow-target-host.";
+  "An intercept point is open: dP now listens on a port of this computer and forwards the calls it gets there to the target's address.\n" +
+  "Only targets on this computer are allowed, unless dP was started with --allow-target-host.";
 
 export const LOG_FILE_TEXT = "One line for each call in .dp/testing-log.jsonl: time, method, path without the query, status, relationship and duration. Never a body or a header.";

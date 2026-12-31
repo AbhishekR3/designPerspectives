@@ -63,7 +63,7 @@ describe("dp scan", () => {
     fs.writeFileSync(path.join(importDir(dir), "interview.json"), "{ no json");
     const bad = dp("scan", dir);
     expect(bad.status, bad.stderr).toBe(0); // the scan itself needs no answer
-    expect(bad.stdout).toMatch(/^! architecture\/import\/interview\.json cannot be read, so dp does not write over it: /m);
+    expect(bad.stdout).toMatch(/^! architecture\/import\/interview\.json cannot be read, so dP does not write over it: /m);
     expect(bad.stdout).not.toMatch(/questions?; open/);
     expect(fs.readFileSync(path.join(importDir(dir), "interview.json"), "utf-8")).toBe("{ no json");
   });
@@ -191,7 +191,7 @@ describe("dp import", () => {
     expect(draftIds(dir)).toEqual([]);
   });
 
-  it("--check says which key code dp does not take, and never whether a closed file is there", () => {
+  it("--check says which key code dP does not take, and never whether a closed file is there", () => {
     const dir = demoDir();
     fs.mkdirSync(importDir(dir), { recursive: true });
     fs.writeFileSync(path.join(importDir(dir), "intake.json"), JSON.stringify({ schemaVersion: 1, mustNotOpen: ["sample_code/payments/controller.ts"] }));

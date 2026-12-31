@@ -28,7 +28,7 @@ describe("dp contracts", () => {
     expect(r.status, r.stderr).toBe(CONTRACTS_EXIT.ok);
     expect(r.stdout).toContain('Payments: OpenAPI api/payments.json (response)\n  On the relationship Web → Payments "Pays with"\n  Web, POST /api/payments: breaking\n');
     expect(r.stdout).toContain('    Breaking: "total" is gone from response 200.\n    Checked by Ann on 2026-12-24.\n');
-    expect(r.stdout).toContain("2 contracts, 4 uses: 2 breaking, 2 as checked.\ndp cannot tell: 1 relationship may use a contract, counted under each.\n");
+    expect(r.stdout).toContain("2 contracts, 4 uses: 2 breaking, 2 as checked.\ndP cannot tell: 1 relationship may use a contract, counted under each.\n");
     const json = JSON.parse(dp(dir, "--json").stdout) as ContractsResponse;
     expect(json.contracts.map((c) => c.ref)).toEqual([API, { kind: "jsonschema", file: "schemas/order.json", direction: "message" }]);
   });
@@ -60,7 +60,7 @@ describe("dp contracts", () => {
       else write(dir, "api/payments.json", text);
       const r = dp(dir);
       expect(r.status, r.stderr).toBe(CONTRACTS_EXIT.ok);
-      expect(r.stdout).toContain("  dp cannot tell whether ");
+      expect(r.stdout).toContain("  dP cannot tell whether ");
       said.push(r.stdout);
     }
     // A kind that a newer dp wrote: nobody can say.
@@ -83,7 +83,7 @@ describe("dp contracts", () => {
     const dir = checkedShop();
     expect(dp(dir).stdout).not.toContain("refer to another file");
     write(dir, "schemas/order.json", JSON.stringify({ type: "object", properties: { id: { $ref: "id.json" } } }));
-    expect(dp(dir).stdout.match(/Some of them refer to another file, which dp does not follow: a change there is not seen\./g)).toHaveLength(1);
+    expect(dp(dir).stdout.match(/Some of them refer to another file, which dP does not follow: a change there is not seen\./g)).toHaveLength(1);
   });
 
   it("--fail-on breaking: passes for an answer whose type allows less than before, and fails when it allows more", { timeout: 60_000 }, () => {
@@ -144,7 +144,7 @@ describe("dp contracts", () => {
     for (const on of ["breaking", "any"]) expect(dp(newer, "--fail-on", on).status, on).toBe(CONTRACTS_EXIT.failed);
     const broken = checkedShop();
     put(broken, "app--payments", CONTRACT_KEY, "not a list");
-    expect(dp(broken, "--fail-on", "breaking").stderr).toContain("dp cannot read");
+    expect(dp(broken, "--fail-on", "breaking").stderr).toContain("dP cannot read");
   });
 
   it("exit 2 for no model, and for one that cannot be read", () => {

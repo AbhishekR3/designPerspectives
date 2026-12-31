@@ -20,7 +20,7 @@ const secrets = () =>
 const TITLE = 'found by the check "Sensitive data is encrypted"';
 
 describe("names of sensitive items", () => {
-  it("are in no prompt, although dp found the problem that names them", () => {
+  it("are in no prompt, although dP found the problem that names them", () => {
     const dir = secrets();
     for (const body of [
       { task: "antipattern-review", element: "shop", entries: ["list:unencrypted"] },

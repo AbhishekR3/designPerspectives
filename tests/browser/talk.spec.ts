@@ -145,7 +145,7 @@ test("a button that leaves out a typed answer asks first, and one with nothing t
   await expect(questions(page).nth(2).getByTestId("talk-reply")).toHaveText("You said you do not know.");
 });
 
-test("a talk whose file was changed outside dp is said to be unreadable, and a new one starts", async ({ page, server }) => {
+test("a talk whose file was changed outside dP is said to be unreadable, and a new one starts", async ({ page, server }) => {
   await openTalk(page);
   await ask(page);
   await expect(page.getByTestId("talk-not-read")).toHaveCount(0);
@@ -153,7 +153,7 @@ test("a talk whose file was changed outside dp is said to be unreadable, and a n
   const [file] = (fs.readdirSync(root, { recursive: true, encoding: "utf-8" }) as string[]).filter((f) => path.basename(f).startsWith("talk-"));
   fs.writeFileSync(path.join(root, file!), fs.readFileSync(path.join(root, file!), "utf-8").replace("one of the systems", "one of the best systems"));
   await page.reload();
-  await expect(page.getByTestId("talk-not-read")).toContainText("dp cannot read what you said here before");
+  await expect(page.getByTestId("talk-not-read")).toContainText("dP cannot read what you said here before");
   await ask(page);
   await expect(page.getByTestId("talk-not-read")).toHaveCount(0);
 });
@@ -474,7 +474,7 @@ test("what is typed while a save is on its way stays, and the focus is not moved
   await expect(third).toBeFocused();
 });
 
-test("an answer that dp does not keep still shows its reason and BMO's questions", async ({ page }) => {
+test("an answer that dP does not keep still shows its reason and BMO's questions", async ({ page }) => {
   await openTalk(page);
   await page.route("**/api/bmo/run", async (route) => {
     const response = await route.fetch();
@@ -555,7 +555,7 @@ test.describe("with a real route", () => {
     await page.evaluate(() => (window.location.hash = "#/d/landscape?p=import/talk/api-application"));
     await page.getByTestId("talk-add-here").or(page.getByTestId("talk-ask")).first().waitFor();
     await page.getByTestId("talk-ask").click();
-    await expect(page.getByTestId("bmo-turns-no-all")).toHaveText("You can leave them hidden. dp stores the answer in your conversation, so what goes as it is has to be ticked one by one.");
+    await expect(page.getByTestId("bmo-turns-no-all")).toHaveText("You can leave them hidden. dP stores the answer in your conversation, so what goes as it is has to be ticked one by one.");
     const box = page.getByTestId("bmo-masked-item").filter({ hasText: "DB_PASSWORD" }).getByTestId("bmo-send-as-is");
     await box.click();
     await expect(box).toBeChecked();
@@ -740,7 +740,7 @@ test("what is typed is kept to be copied when the talk was started again in anot
   await expect(page.getByTestId("talk-lost")).toHaveCount(0);
 });
 
-test("files that dp could not delete when the talk starts again are named", async ({ page }) => {
+test("files that dP could not delete when the talk starts again are named", async ({ page }) => {
   await openTalk(page);
   await ask(page);
   await page.route("**/api/bmo/conversations/*", async (route) => {

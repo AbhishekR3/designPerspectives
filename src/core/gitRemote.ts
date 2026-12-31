@@ -68,7 +68,7 @@ export function originOf(place: GitPlace): Origin {
   // What is wrong is not said: that sentence can name a part of the address.
   if ("problem" in read)
     return unusable(
-      "dp does not push to the address that this repository has for its remote: it holds a sign-in, or is not a plain https or ssh address. Push with git, or set another address here.",
+      "dP does not push to the address that this repository has for its remote: it holds a sign-in, or is not a plain https or ssh address. Push with git, or set another address here.",
       true,
     );
   return { kind: "address", address: read };
@@ -197,7 +197,7 @@ export function noteSeen(o: { place: GitPlace; address: string; branch: string; 
     }
     writeEntries(RECORD, file, FORM, { ...entries, [common]: { ...entry, after: { ...entry.after, has: Object.fromEntries(has) } } });
   } catch (e) {
-    logError("dp could not note what the remote has:", e);
+    logError("dP could not note what the remote has:", e);
   }
 }
 
@@ -264,7 +264,7 @@ export function proposedIn(roots: readonly string[], common: string): Proposed |
 function writeProposal(root: string, proposed: Proposed | null): void {
   const doc = readFile(root);
   if (doc === null && proposed === null) return; // nothing in it counts
-  if (doc === null) throw new ModelError(`dp cannot use ${PUSH_FILE_REL}: it is damaged, or a link. Remove the file, then propose the address again.`);
+  if (doc === null) throw new ModelError(`dP cannot use ${PUSH_FILE_REL}: it is damaged, or a link. Remove the file, then propose the address again.`);
   if (proposed === null && doc.proposed === undefined) return;
   const dir = path.join(root, USERS_DIR);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -324,7 +324,7 @@ export interface AcceptOrder {
 /** Git's own settings turn this address into another one, or into this one. */
 export const isRewritten = (place: GitPlace, address: string): boolean =>
   place.settings.some((s) => /^url\..*\.(?:insteadof|pushinsteadof)$/s.test(s.key) && s.value !== null && address.startsWith(s.value)); // an empty value is the start of every address
-export const REWRITTEN = "Git's settings on the computer that runs dp turn this address into another one (insteadOf). Write the address that git ends up with, or push with git.";
+export const REWRITTEN = "Git's settings on the computer that runs dP turn this address into another one (insteadOf). Write the address that git ends up with, or push with git.";
 
 /** Git takes an address for the name of a remote when it has one of that name, in its settings or (a name without "/") in a file of an older git, and goes where that leads. */
 export const isRemoteName = (place: GitPlace, address: string): boolean =>
@@ -339,7 +339,7 @@ function settle(roots: readonly string[]): void {
     try {
       writeProposal(root, null);
     } catch (e) {
-      logError("dp could not take out a proposed address:", e);
+      logError("dP could not take out a proposed address:", e);
     }
   }
 }
@@ -348,10 +348,10 @@ function settle(roots: readonly string[]): void {
 export async function acceptRemote(root: string, o: AcceptOrder, now: () => Date = () => new Date()): Promise<Refused<PushRefusal> | null> {
   const { address, kind, host } = wanted(o.address, o.terminal);
   if (o.credential !== null) {
-    if (kind !== "https") throw new ModelError("A saved token goes only with an https address: with ssh, git signs in with the keys of the computer that runs dp.");
+    if (kind !== "https") throw new ModelError("A saved token goes only with an https address: with ssh, git signs in with the keys of the computer that runs dP.");
     const forHost = o.hostOf(o.credential);
     if (forHost === null) throw new ModelError(`There is no saved token "${o.credential}" that is for a git host.`);
-    if (forHost !== host) throw new ModelError(`The saved token "${o.credential}" is for ${forHost}, and dp gives it to no other host.`);
+    if (forHost !== host) throw new ModelError(`The saved token "${o.credential}" is for ${forHost}, and dP gives it to no other host.`);
     const not = noTokenTo(address);
     if (not) throw new ModelError(not);
   }

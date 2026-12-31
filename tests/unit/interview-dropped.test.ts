@@ -317,7 +317,7 @@ describe("an answer that is wanted still is not listed", () => {
     expect(lost(w.scan())).toEqual([]);
   });
 
-  it("a package that dp knows by its answer, while another one of that service is there: Remove of one takes nothing from the other", () => {
+  it("a package that dP knows by its answer, while another one of that service is there: Remove of one takes nothing from the other", () => {
     const w = start({ "api/package.json": npm("api", { "acme-money": "1" }), "api/index.js": "1;\n" });
     w.say("c1:deps:api", "some", { items: { yes: ["npm:acme-money"], no: [] } });
     w.say("c1:dep:npm:acme-money", "system", { name: "Stripe", remember: { yes: ["yes"], no: [] } }).scan();
@@ -387,7 +387,7 @@ describe("an answer that is wanted still is not listed", () => {
   });
 });
 
-it("a folder that is a part of its own by an answer, and gone from the code, no longer keeps dp from asking what the code as a whole is", () => {
+it("a folder that is a part of its own by an answer, and gone from the code, no longer keeps dP from asking what the code as a whole is", () => {
   const w = start({ "tools/a.js": "1;\n", "tools/b.js": "1;\n", "api/a.js": "1;\n", "api/b.js": "1;\n", "compose.yml": "services:\n  api:\n    build: ./api\n" });
   w.bring("c1");
   w.say("c2:folder:tools", "own").change({ "tools/a.js": null, "tools/b.js": null, "compose.yml": null });

@@ -125,7 +125,7 @@ function parseReply(v: unknown): BmoTalkReply {
   if (!typed && choice === undefined) throw shape("Your answer is empty. Write something, choose an answer, or skip the question.");
   return { ...(choice === undefined ? {} : { choice }), ...(typed ? { text: typed } : {}) };
 }
-const NO_VALUE_IN_IT = 'If there is none in it, other words help: dp takes what stands after a word like "password:" for a value.';
+const NO_VALUE_IN_IT = 'If there is none in it, other words help: dP takes what stands after a word like "password:" for a value.';
 const NO_OPTION = "This is not one of the answers that BMO offered. Choose one of those, or write your own.";
 
 // ------------------------------------------------------------------ what a change does
@@ -314,7 +314,7 @@ function withAnswered(turns: StoredTurn[], n: number, mayRead: MayRead, fn: (t: 
 function replied(t: StoredTurn, n: number, reply: BmoTalkReply | null, at: Date): StoredTurn {
   const q = t.asked!.questions.find((x) => x.n === n);
   if (!q) {
-    if (t.asked!.heldBack.some((x) => x.n === n)) throw new ModelError("dp held this question back, because its reason points at something that is not there. It takes no answer.");
+    if (t.asked!.heldBack.some((x) => x.n === n)) throw new ModelError("dP held this question back, because its reason points at something that is not there. It takes no answer.");
     throw new NotFound(`There is no question ${n} in this answer of BMO's.`);
   }
   if (reply && "choice" in reply && reply.choice !== undefined && !q.options?.includes(reply.choice)) throw new ModelError(NO_OPTION);

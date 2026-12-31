@@ -322,14 +322,14 @@ describe("an agent does not bring into view, by removing the hidden part that it
       said: shows(1, 'remove "box"', "an acknowledgement of a finding"),
     }));
 
-  it("what a newer dp wrote about something else", () =>
+  it("what a newer dP wrote about something else", () =>
     onlyAPerson({
       shop: (ws) => {
         const web = ws.model.softwareSystems[0]!.containers!.find((c) => c.id === "web")!;
-        web.properties = { ...web.properties, "dp.next": JSON.stringify({ after: box, why: "Of a newer dp" }) };
+        web.properties = { ...web.properties, "dp.next": JSON.stringify({ after: box, why: "Of a newer dP" }) };
       },
       lists: [[change("web", { description: "Nicer" }), remove(box)]],
-      sees: inModel("Of a newer dp"),
+      sees: inModel("Of a newer dP"),
       said: shows(2, 'remove "box"', 'something of "The web"'),
     }));
 
@@ -580,7 +580,7 @@ describe("the preview of an apply", () => {
 
 describe("a draft of an agent", () => {
   const TOO_LARGE =
-    "This draft would grow larger than dp lets an agent make it, so nothing was changed. Ask the person to look through it and apply or discard it in the app, then go on in a new draft.";
+    "This draft would grow larger than dP lets an agent make it, so nothing was changed. Ask the person to look through it and apply or discard it in the app, then go on in a new draft.";
   /** Give a draft, or main, a description of so many bytes. */
   const fill = (dir: string, id: string, bytes: number): void => {
     const file = path.join(dir, "architecture", ...(id ? ["drafts", id] : []), "workspace.json");

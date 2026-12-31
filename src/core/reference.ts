@@ -347,7 +347,7 @@ export class ReferenceStore {
     try {
       const st = fs.lstatSync(this.dir);
       if (st.isSymbolicLink()) {
-        this.folderProblem = `${this.shown} is a link, so dp does not read or write it`;
+        this.folderProblem = `${this.shown} is a link, so dP does not read or write it`;
         this.slots.clear();
         return;
       }
@@ -382,7 +382,7 @@ export class ReferenceStore {
   }
 
   private read(slug: string, file: string, st: fs.BigIntStats, stamp: string): Slot {
-    if (st.isSymbolicLink()) return { stamp, entry: null, problem: "it is a link, so dp does not read or write it" };
+    if (st.isSymbolicLink()) return { stamp, entry: null, problem: "it is a link, so dP does not read or write it" };
     if (!st.isFile()) return { stamp, entry: null, problem: "it is not a file" };
     if (st.size > BigInt(MAX_ENTRY_CHARS * 4)) return { stamp, entry: null, problem: `it is larger than ${MAX_ENTRY_CHARS} characters` };
     try {
@@ -412,7 +412,7 @@ export class ReferenceStore {
     this.load();
     const out: UnreadableFile[] = [];
     if (this.folderProblem) out.push({ file: this.shown, reason: this.folderProblem });
-    if (this.tooMany) out.push({ file: this.shown, reason: `it holds more than ${MAX_ENTRIES} entries, so dp reads only the first ${MAX_ENTRIES}` });
+    if (this.tooMany) out.push({ file: this.shown, reason: `it holds more than ${MAX_ENTRIES} entries, so dP reads only the first ${MAX_ENTRIES}` });
     for (const [slug, s] of this.slots) if (s.problem) out.push({ file: `${this.shown}/${slug}.md`, reason: s.problem });
     return out;
   }
@@ -430,12 +430,12 @@ export class ReferenceStore {
 
   private refuseWrites(): void {
     if (this.readOnly) throw new ModelError("This server is read-only: the reference notes cannot be changed.");
-    if (this.folderProblem) throw new ModelError(`${this.shown} could not be used, so dp will not write there: ${this.folderProblem}. Fix or remove it.`);
+    if (this.folderProblem) throw new ModelError(`${this.shown} could not be used, so dP will not write there: ${this.folderProblem}. Fix or remove it.`);
   }
 
   private refuseUnreadable(slug: string): void {
     const s = this.slots.get(slug);
-    if (s?.problem) throw new ModelError(`${this.shown}/${slug}.md could not be read, so dp will not write over it. Fix or remove the file.`);
+    if (s?.problem) throw new ModelError(`${this.shown}/${slug}.md could not be read, so dP will not write over it. Fix or remove the file.`);
   }
 
   private fileOf(slug: string): string {

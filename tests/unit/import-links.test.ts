@@ -44,9 +44,9 @@ const scanned = async (): Promise<{ dir: string; c: Client }> => {
 const said = (r: Res): [number, string] => [r.status, r.json().detail];
 
 describe("architecture/import/.gitignore", () => {
-  const LINES = ["# Written by dp: excerpts of the code and what people typed. Do not commit.", ...IMPORT_GITIGNORE, ""];
+  const LINES = ["# Written by dP: excerpts of the code and what people typed. Do not commit.", ...IMPORT_GITIGNORE, ""];
 
-  it("as a link is replaced by a file with dp's own lines: the file it leads to is neither shown in the project nor written", async () => {
+  it("as a link is replaced by a file with dP's own lines: the file it leads to is neither shown in the project nor written", async () => {
     const { dir, c } = await scanned();
     const outside = elsewhere({ secrets: "token-of-someone=1\n" });
     const own = path.join(dir, "own.txt");
@@ -85,7 +85,7 @@ describe("architecture/import/.gitignore", () => {
     const missing = path.join(tmpDir(), "not-there");
     for (const target of [missing, outside]) {
       link(target, importDir(dir));
-      expect(() => ensureImportGitignore(importDir(dir)), target).toThrow("architecture/import leads out of the project through a link, so dp writes nothing there.");
+      expect(() => ensureImportGitignore(importDir(dir)), target).toThrow("architecture/import leads out of the project through a link, so dP writes nothing there.");
     }
     expect((await c.post("/api/import/file", { text: JSON.stringify(sampleImport()) })).status).toBe(422);
     expect(tree(outside)).toEqual(before);
@@ -96,7 +96,7 @@ describe("architecture/import/.gitignore", () => {
 
 describe("the folder of the Import page's handoff", () => {
   const sentence = (at: string): string =>
-    `${at} is a link or a file, not a plain folder of this project, so dp writes no prompt there and reads no answer from it. Make it a plain folder, then create the prompt again.`;
+    `${at} is a link or a file, not a plain folder of this project, so dP writes no prompt there and reads no answer from it. Make it a plain folder, then create the prompt again.`;
 
   it("as a link: nothing is written, read or removed there, and each request says what is in the way", async () => {
     const { dir, c } = await scanned();
@@ -150,7 +150,7 @@ describe("the folder of the Import page's handoff", () => {
       const before = tree(outside);
       link(path.join(outside, name), file);
       const written = tree(handoff(dir));
-      const refused = [422, `architecture/import/${name} leads out of the project through a link, so dp neither reads nor writes it. Remove it, then create the prompt again.`];
+      const refused = [422, `architecture/import/${name} leads out of the project through a link, so dP neither reads nor writes it. Remove it, then create the prompt again.`];
       const answer = { text: JSON.stringify(task === "import-level" ? { ...sampleImport(), level: "c2" } : { schemaVersion: 1, level: "all", objects: [], relationships: [] }) };
       expect(said(await c.post("/api/import/handoff/result", answer)), name).toEqual(refused);
       expect(said(await c.post("/api/import/handoff", body)), name).toEqual(refused);
@@ -194,7 +194,7 @@ describe("the files of an import draft", () => {
       const outside = theirs();
       const before = tree(outside);
       link(name === "ledger.json" ? path.join(outside, name) : outside, path.join(importDir(dir), name));
-      const refused = [422, `architecture/import/${name} leads out of the project through a link, so dp writes nothing there. Remove the link, then try again.`];
+      const refused = [422, `architecture/import/${name} leads out of the project through a link, so dP writes nothing there. Remove the link, then try again.`];
       expect(said(await c.post("/api/import/file", { text: JSON.stringify(FILE) })), name).toEqual(refused);
       expect(fs.existsSync(path.join(dir, "architecture", "drafts", "import-c2")), name).toBe(false);
       expect(tree(outside), name).toEqual(before);

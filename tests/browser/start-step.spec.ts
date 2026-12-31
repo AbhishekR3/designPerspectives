@@ -126,7 +126,7 @@ test("from existing code: pick the folder, scan, and the first question", async 
   await expect(t(page, "id")).toHaveValue("report-tool");
   await t(page, "create").click();
   await expect(page).toHaveURL(/pr=report-tool.*p=import/);
-  await expect(page.getByRole("heading", { name: "First dp reads the code." })).toBeFocused();
+  await expect(page.getByRole("heading", { name: "First dP reads the code." })).toBeFocused();
   await page.getByTestId("iv-scan").click();
   await expect(page.getByTestId("iv-question")).toHaveText("What is the system called?");
   // The model is beside the code, and the code is as it was.
@@ -290,7 +290,7 @@ test("the card asks on the main landscape; in a draft and in the catalog it only
   await expect(page.getByTestId("bmo-chat-input")).toBeFocused();
   await page.getByTestId("bmo-chat-close").click();
   await page.getByTestId("empty-code").click();
-  await expect(page.getByRole("heading", { name: "First dp reads the code." })).toBeFocused();
+  await expect(page.getByRole("heading", { name: "First dP reads the code." })).toBeFocused();
   await expect(card).toHaveCount(0);
   await page.goBack();
   await expect(card).toBeVisible();

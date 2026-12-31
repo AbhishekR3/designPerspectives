@@ -48,15 +48,15 @@ const HEAR_MS = 400;
 const END_MS = 5000;
 const MINUTES = (ms: number): string => `${ms / 60_000} minutes`;
 
-const IN_HUB = "In a hub the app makes no export. On the computer that runs dp, `dp export html` makes one of this project.";
-const NOT_FROM_HERE = "The app makes an export only in a browser on the computer that runs dp, while dp serve answers that computer alone. There, `dp export html` makes one too.";
+const IN_HUB = "In a hub the app makes no export. On the computer that runs dP, `dp export html` makes one of this project.";
+const NOT_FROM_HERE = "The app makes an export only in a browser on the computer that runs dP, while dp serve answers that computer alone. There, `dp export html` makes one too.";
 const NEEDS_HEADER = `Making an export needs the header ${LOCAL_HEADER}: 1, which a page on another site cannot send.`;
-const BUSY = "dp is making an export at the moment, and makes one at a time. Try again when that one is ready.";
-const GONE = `This export is not there any more. dp keeps one for ${MINUTES(KEEP_MS)}, until it is downloaded or the next one is made. Make it again.`;
-const ROLES_CHANGED = "What the roles of this project cannot see was changed after this export was made, so dp does not give it out any more. Make it again.";
+const BUSY = "dP is making an export at the moment, and makes one at a time. Try again when that one is ready.";
+const GONE = `This export is not there any more. dP keeps one for ${MINUTES(KEEP_MS)}, until it is downloaded or the next one is made. Make it again.`;
+const ROLES_CHANGED = "What the roles of this project cannot see was changed after this export was made, so dP does not give it out any more. Make it again.";
 const CHANGED_SINCE =
-  "Something in the project was changed after this export was made. A text that you ticked as no secret can be another one by now, so dp does not give this file out. Make it again: the ticks of texts that did not change stay.";
-const NOT_THE_SAME = "The file is not the one that was reported any more, so dp does not give it out. Make the export again.";
+  "Something in the project was changed after this export was made. A text that you ticked as no secret can be another one by now, so dP does not give this file out. Make it again: the ticks of texts that did not change stay.";
+const NOT_THE_SAME = "The file is not the one that was reported any more, so dP does not give it out. Make the export again.";
 
 /** Why no export was made, for the person: no option of a command, no folder of this computer, nothing that dp did not write itself. */
 const SAY: Readonly<Record<NotMadeWhy, readonly [status: number, text: string]>> = {
@@ -66,20 +66,20 @@ const SAY: Readonly<Record<NotMadeWhy, readonly [status: number, text: string]>>
     422,
     "The roles of this project have a change that nobody accepted on this computer yet (architecture/roles.json), so it is not settled what each role cannot see. Someone who manages the roles accepts it on the Roles tab of People and permissions.",
   ],
-  "roles-broken": [422, "The roles of this project cannot be read, so dp cannot tell what each role cannot see. The log of dp says what is wrong."],
-  "commit-roles-broken": [422, "The roles in this version cannot be read, so dp cannot tell whether one of them could not see everything. Choose the role that this export is for."],
-  "main-unreadable": [422, "What a role cannot see is worked out from the main model as it is now, and dp cannot read that. The log of dp says what is wrong."],
-  "same-id": [422, "Two objects of the model share an ID, so dp cannot tell what a role does not see. `dp check` names them."],
+  "roles-broken": [422, "The roles of this project cannot be read, so dP cannot tell what each role cannot see. The log of dP says what is wrong."],
+  "commit-roles-broken": [422, "The roles in this version cannot be read, so dP cannot tell whether one of them could not see everything. Choose the role that this export is for."],
+  "main-unreadable": [422, "What a role cannot see is worked out from the main model as it is now, and dP cannot read that. The log of dP says what is wrong."],
+  "same-id": [422, "Two objects of the model share an ID, so dP cannot tell what a role does not see. `dp check` names them."],
   "attached-too-large": [422, `The attached files are too large together: an export holds at most ${sizeWords(MAX_ATTACHED_BYTES)} of them. Make it without them, or attach less.`],
   "page-too-large": [422, `This export is too large for one file, which holds at most ${sizeWords(MAX_PAGE_BYTES)}. Leave something out, or make a folder of it with \`dp export html\`.`],
   "no-model": [422, "This version has no model, so there is nothing to export."],
-  "model-broken": [422, "dp cannot read the model, because one of its files is not valid. The log of dp says which one."],
-  version: [422, "dp cannot read this version from git. Choose another one."],
+  "model-broken": [422, "dP cannot read the model, because one of its files is not valid. The log of dP says which one."],
+  version: [422, "dP cannot read this version from git. Choose another one."],
   "no-room": [507, "There is not enough room on the disk of this computer to make the export."],
-  changed: [409, "The model was changed while dp made the export, two times in a row. Try again when nobody is changing it."],
-  timeout: [500, `The export was not ready after ${MINUTES(MAKE_MS)}, so dp ended it. \`dp export html\` has no such limit.`],
+  changed: [409, "The model was changed while dP made the export, two times in a row. Try again when nobody is changing it."],
+  timeout: [500, `The export was not ready after ${MINUTES(MAKE_MS)}, so dP ended it. \`dp export html\` has no such limit.`],
   cancelled: [409, "The export was ended before it was ready."],
-  other: [500, "dp could not make the export. The log of dp says why."],
+  other: [500, "dP could not make the export. The log of dP says why."],
 };
 /** What the sentence says in full: nothing more to log. */
 const SAID_IN_FULL: ReadonlySet<NotMadeWhy> = new Set(["role-needed", "role-unknown", "roles-pending", "attached-too-large", "page-too-large", "no-model", "changed", "timeout", "cancelled"]);

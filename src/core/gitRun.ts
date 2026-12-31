@@ -67,7 +67,7 @@ const PAUSED_MAX = 50;
 /** A command reached its time limit, or one in the same repository did less than GIT_PAUSE_MS ago. */
 export class GitTimeout extends GitError {
   constructor() {
-    super(`Git took more than ${TIME_LIMIT_MS / 1000} seconds to answer in this repository, so dp does not ask it again for ${GIT_PAUSE_MS / 1000} seconds. Try again after that.`);
+    super(`Git took more than ${TIME_LIMIT_MS / 1000} seconds to answer in this repository, so dP does not ask it again for ${GIT_PAUSE_MS / 1000} seconds. Try again after that.`);
   }
 }
 

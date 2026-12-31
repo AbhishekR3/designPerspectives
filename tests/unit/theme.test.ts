@@ -221,7 +221,7 @@ describe("which theme is on", () => {
     theme.chooseTheme("system");
     expect([root.dataset.theme, kept.has("dp.theme")]).toEqual(["light", false]);
   });
-  test("it is kept in this browser; a value dp does not know counts as the computer's", async () => {
+  test("it is kept in this browser; a value dP does not know counts as the computer's", async () => {
     kept.set("dp.theme", "light");
     expect((await load()).themeNow()).toBe("light");
     kept.set("dp.theme", "sepia");

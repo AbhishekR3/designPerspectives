@@ -144,7 +144,7 @@ export interface Trailers {
 }
 
 function changesIn(cs: ChangeSet | null): string[] {
-  if (cs === null) return ["Changes: not known", "(dp could not read the model in the commit before)"];
+  if (cs === null) return ["Changes: not known", "(dP could not read the model in the commit before)"];
   const { added, changed, removed } = cs.summary;
   const lines = changeLines(cs);
   return [`Changes: ${added} added, ${changed} changed, ${removed} removed`, ...(lines.length ? lines : ["(nothing in the model itself)"])];

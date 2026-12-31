@@ -145,8 +145,8 @@ export const gitRunsIn = (common: string | null): boolean => common !== null && 
 
 /** Why a job cannot start in this repository now, or null. */
 export function gitBusy(common: string): string | null {
-  if (jobs.has(common)) return "dp is already running git in this repository. Wait until that has ended, then try again.";
-  if (jobs.size >= GIT_JOBS_MAX) return "dp is running git in several other repositories. Try again in a moment.";
+  if (jobs.has(common)) return "dP is already running git in this repository. Wait until that has ended, then try again.";
+  if (jobs.size >= GIT_JOBS_MAX) return "dP is running git in several other repositories. Try again in a moment.";
   return null;
 }
 

@@ -235,7 +235,7 @@ describe("POST /api/bmo/runtime", () => {
   it("a server that is down, slow, redirects or sends HTML gives a reason with none of its text", async () => {
     const gone = await serve((_, res) => res.end());
     servers.at(-1)!.close();
-    expect(await reasonOf(at(gone).post("/api/bmo/runtime", {}))).toMatch(/^dp could not reach Ollama at 127\.0\.0\.1:\d+, or it gave no answer in time\.$/);
+    expect(await reasonOf(at(gone).post("/api/bmo/runtime", {}))).toMatch(/^dP could not reach Ollama at 127\.0\.0\.1:\d+, or it gave no answer in time\.$/);
     const html = await serve((_, res) => res.writeHead(200, { "content-type": "text/html" }).end(`<html>${PAGE}</html>`));
     expect(await reasonOf(at(html).post("/api/bmo/runtime", {}))).toMatch(/did not answer in the format Ollama uses/);
     let followed = 0;

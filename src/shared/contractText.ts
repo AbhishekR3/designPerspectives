@@ -116,7 +116,7 @@ export function fieldsApartText({ added, gone, changed }: { added: readonly stri
 }
 
 /** Said beside "Consumers to tell" when dp stopped before the end. */
-export const CONSUMERS_CUT = "dp stopped before it had compared every contract, so there can be more consumers to tell.";
+export const CONSUMERS_CUT = "dP stopped before it had compared every contract, so there can be more consumers to tell.";
 
 /** What a contract that refers to another file leaves open. */
-export const REFERS_ELSEWHERE = "It refers to another file, which dp does not follow, so a change there is not seen.";
+export const REFERS_ELSEWHERE = "It refers to another file, which dP does not follow, so a change there is not seen.";

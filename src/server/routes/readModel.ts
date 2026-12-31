@@ -128,7 +128,7 @@ export function registerHistory(app: Hono, ctx: Ctx): void {
     const { note, ...applied } = step.report as UndoneApply;
     return {
       ...step,
-      report: { ...applied, title: HIDDEN_DRAFT, ...(note ? { note: "dp has more to say about this step. Someone who can see the whole project can find out what." } : {}) } satisfies UndoneApply,
+      report: { ...applied, title: HIDDEN_DRAFT, ...(note ? { note: "dP has more to say about this step. Someone who can see the whole project can find out what." } : {}) } satisfies UndoneApply,
     };
   };
   app.post("/api/undo", (c) => take(c, "undo"));

@@ -205,7 +205,7 @@ describe("the model a person sees", () => {
     expect(answers.some((r) => r.status === 404)).toBe(true);
   });
 
-  it("a version that dp cannot read says only that, not what is in its files", async () => {
+  it("a version that dP cannot read says only that, not what is in its files", async () => {
     const { ada, gina, dir } = await place();
     const file = path.join(dir, "architecture", "workspace.json");
     const good = fs.readFileSync(file, "utf-8");
@@ -902,7 +902,7 @@ describe("in a hub", () => {
     expect(await error(gina)).toBe(CANNOT_FILTER);
     // Nor to one who opens it, though no app of the project has looked their role up.
     const opened = async (who: Client) => detail(await on(who, "shop").get("/api/state"));
-    expect(await opened(ada)).toMatch(/^dp cannot read architecture\/workspace\.json: it is not valid JSON \(line 1, column 11\)\./);
+    expect(await opened(ada)).toMatch(/^dP cannot read architecture\/workspace\.json: it is not valid JSON \(line 1, column 11\)\./);
     expect(await opened(gina)).toBe(CANNOT_FILTER);
   });
 });

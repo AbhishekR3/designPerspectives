@@ -179,7 +179,7 @@ describe("a key that cannot be made", () => {
   });
 });
 
-describe("a key file dp refuses", () => {
+describe("a key file dP refuses", () => {
   const snap = (f: string) => {
     const st = fs.lstatSync(f);
     return st.isSymbolicLink() ? fs.readlinkSync(f) : st.isDirectory() ? "directory" : fs.readFileSync(f);

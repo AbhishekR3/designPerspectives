@@ -177,7 +177,7 @@ describe("the state of the model in the runtime", () => {
     expect(Date.now() - t).toBeLessThan(1_000);
   });
 
-  it("not loaded: says that dp loads it only when a run needs it", async () => {
+  it("not loaded: says that dP loads it only when a run needs it", async () => {
     for (const answer of [ps(), ps(null, 5, "gemma3:1b", { name: 3 })]) {
       expect((await read({ show: show(GEMMA), ps: answer })).r).toEqual({
         provider: "ollama",
@@ -186,7 +186,7 @@ describe("the state of the model in the runtime", () => {
         loaded: false,
         gpuPercent: null,
         loadedContext: null,
-        reason: "The model is not loaded now: dp loads a model only when a run needs it.",
+        reason: "The model is not loaded now: dP loads a model only when a run needs it.",
       });
     }
   });
@@ -196,7 +196,7 @@ describe("the state of the model in the runtime", () => {
     const down = { throws: new TypeError(`connect ${PAGE}`) };
     const cases: [string, { show?: Reply; ps?: Reply }, string, number | null, true?][] = [
       ["no model", { show: { status: 404, body: { error: `model '${PAGE}' not found` } }, ps: ps() }, 'Ollama at 127.0.0.1:11434 has no model "gemma3:1b".', null, true],
-      ["down", { show: down, ps: down }, "dp could not reach Ollama at 127.0.0.1:11434, or it gave no answer in time.", null, true],
+      ["down", { show: down, ps: down }, "dP could not reach Ollama at 127.0.0.1:11434, or it gave no answer in time.", null, true],
       ["another service", { show: { status: 404, body: PAGE }, ps: { status: 404, body: PAGE } }, "The server at 127.0.0.1:11434 did not answer in the format Ollama uses.", null, true],
       ["odd lists", { show: { body: { note: PAGE } }, ps: { body: { models: PAGE } } }, "The server at 127.0.0.1:11434 did not answer in the format Ollama uses.", null],
       ["no list", { show: show(GEMMA), ps: { body: PAGE } }, "Ollama did not say whether the model is loaded.", 32_768],
@@ -213,7 +213,7 @@ describe("the state of the model in the runtime", () => {
   it("makes no call when there is nothing to ask", async () => {
     for (const [over, reason] of [
       [{ enabled: false }, LLM_OFF],
-      [{ backend: "handoff" }, "Not asked: with these BMO settings dp calls no model itself."],
+      [{ backend: "handoff" }, "Not asked: with these BMO settings dP calls no model itself."],
       [{ provider: undefined }, "No provider is chosen in the BMO settings."],
       [{ provider: "anthropic", model: undefined }, "Not reported: only Ollama says it."],
       [{ provider: "openai-compatible", endpoint: "http://127.0.0.1:8080" }, "Not reported: only Ollama says it."],

@@ -106,7 +106,7 @@ export const openHandoffDir = (projectDir: string, make: boolean): string | null
     ["handoff"],
     make,
     refusedAs(
-      (folder) => `${folder} is a link or a file, not a plain folder of this project, so dp writes no prompt there and reads no answer from it. Make it a plain folder, then create the prompt again.`,
+      (folder) => `${folder} is a link or a file, not a plain folder of this project, so dP writes no prompt there and reads no answer from it. Make it a plain folder, then create the prompt again.`,
     ),
   );
 
@@ -166,7 +166,7 @@ export function readFound(projectDir: string): Found | null {
 
 /** More than the largest prompt takes, with what its cites are checked against. */
 const DIGESTS_MAX_BYTES = 16 * 1024 * 1024;
-const DIGEST_KEY_WORDS = { not: "dp does not keep which digests a prompt had", gone: "the reply to a prompt that is written now may then have to be asked for again" };
+const DIGEST_KEY_WORDS = { not: "dP does not keep which digests a prompt had", gone: "the reply to a prompt that is written now may then have to be asked for again" };
 const digestsPurpose = (projectDir: string): string => ["dp-bmo-handoff-digests", "1", realLoose(projectDir)].join("\u0000");
 
 /** What of a prompt its reply is checked against. The rest of the prompt is the same whenever it is built. */
@@ -325,7 +325,7 @@ export function writeBmoHandoff<I>(projectDir: string, task: Task<I>, built: Bui
   return writeFolder(dir, task, built, { ...opts, folder: BMO_HANDOFF_FOLDER }, beside, projectDir);
 }
 
-const SEAL_KEY_WORDS = { not: "dp does not mark the prompts it writes for your own agent", gone: "dp then asks before it writes over an answer that lies there" };
+const SEAL_KEY_WORDS = { not: "dP does not mark the prompts it writes for your own agent", gone: "dP then asks before it writes over an answer that lies there" };
 /** The seal of this computer on a prompt it wrote into BMO's handoff folder of this project; undefined where it can seal nothing. */
 function sealFor(projectDir: string, { hash, tag }: Pick<HandoffManifest, "hash" | "tag">): string | undefined {
   try {
@@ -434,7 +434,7 @@ export function holdsAnswer(raw: string): boolean {
 
 /** What prompt.md asks for besides the answer itself when the prompt is tagged. */
 const tagSection = (tag: string): string =>
-  `Add one more field at the top level of that JSON object: \`"${TAG_FIELD}": "${tag}"\`. It says which prompt this answers; dp takes it out before it checks the rest.`;
+  `Add one more field at the top level of that JSON object: \`"${TAG_FIELD}": "${tag}"\`. It says which prompt this answers; dP takes it out before it checks the rest.`;
 
 /** The answer's schema with the tag as one more field that must be there. */
 function withTag(schema: object, tag: string): object {
@@ -448,12 +448,12 @@ export const BMO_HANDOFF_INSTRUCTION = `Read ${BMO_HANDOFF_FOLDER}/prompt.md and
 function resultSection({ output, answers }: { output: TaskOutput; answers?: { shape: string } }): string {
   if (output === "import-file")
     return [
-      "Write one import file (JSON) to `result.json`. It must follow `schema.json` in this folder. dp checks it when it is loaded; if it has problems, dp lists them in a form you can paste back to the agent, and nothing reaches the model until a person accepts it in a draft.",
+      "Write one import file (JSON) to `result.json`. It must follow `schema.json` in this folder. dP checks it when it is loaded; if it has problems, dP lists them in a form you can paste back to the agent, and nothing reaches the model until a person accepts it in a draft.",
     ].join("\n");
   if (output === "decision")
-    return 'Write one JSON object to `result.json`: `{"title": ..., "context": ..., "decision": ..., "alternatives": [{"name": ..., "whyNot": ...}], "affects": [IDs]}`, following `schema.json` in this folder. dp adds it to the draft as a proposed decision when a person accepts it.';
+    return 'Write one JSON object to `result.json`: `{"title": ..., "context": ..., "decision": ..., "alternatives": [{"name": ..., "whyNot": ...}], "affects": [IDs]}`, following `schema.json` in this folder. dP adds it to the draft as a proposed decision when a person accepts it.';
   const shape = answers?.shape ?? '{"statements": [{"text", "cites": [{"kind","ref","lines","quote"}]}], "unknowns": [...]}';
-  return `Write one JSON object to \`result.json\` following \`schema.json\`: ${shape}. Cite only the material in this file; dp checks every cite and holds back statements about the model, code, docs or decisions without a valid one.`;
+  return `Write one JSON object to \`result.json\` following \`schema.json\`: ${shape}. Cite only the material in this file; dP checks every cite and holds back statements about the model, code, docs or decisions without a valid one.`;
 }
 
 export interface HandoffOptions {
@@ -487,14 +487,14 @@ export function handoffPrompt<I>(task: Task<I>, built: BuiltPrompt, opts: Handof
   if (opts.chat) return `${built.system.trimEnd()}\n\n${built.user}`;
   const t = opts.template;
   const folder = opts.folder ?? HANDOFF_FOLDER;
-  const git = folder === HANDOFF_FOLDER || folder.startsWith(`${HANDOFF_FOLDER}/`) ? "dp lists it in `architecture/import/.gitignore`" : "it is inside `.dp/`, which dp keeps out of git";
+  const git = folder === HANDOFF_FOLDER || folder.startsWith(`${HANDOFF_FOLDER}/`) ? "dP lists it in `architecture/import/.gitignore`" : "it is inside `.dp/`, which dP keeps out of git";
   return [
     `# BMO: ${task.title}${t ? ` (\`${t}\`)` : ""}`,
     "",
     `Read this file and follow it; write the result to \`result.json\` in this folder (\`${folder}/\`).`,
     "",
     ...(opts.builtFor === undefined ? [] : [oneRow(builtFor(opts.builtFor)), ""]),
-    `This file was written by designPerspectives (dp) for the task \`${task.id}\`${t ? `, template \`${t}\`` : ""}, prompt version ${task.promptVersion}. It has three parts: the result to write, the instructions, and the material in fenced data blocks. Run it in your own coding agent, then load the result in dp. This folder (\`${folder}/\`) can hold excerpts of your code, so it is not committed to git: ${git}.`,
+    `This file was written by designPerspectives (dP) for the task \`${task.id}\`${t ? `, template \`${t}\`` : ""}, prompt version ${task.promptVersion}. It has three parts: the result to write, the instructions, and the material in fenced data blocks. Run it in your own coding agent, then load the result in dP. This folder (\`${folder}/\`) can hold excerpts of your code, so it is not committed to git: ${git}.`,
     "",
     "## The result",
     "",
@@ -624,7 +624,7 @@ function answerThere(dir: string, now: Pick<HandoffManifest, "hash" | "tag">, pr
 /** What a person is told before that answer goes. Everyone in the project uses the folder, so it says neither whose it is nor what it is about. */
 export const UNREAD_ANSWER = `An agent's answer still lies in BMO's hand-off folder (${BMO_HANDOFF_FOLDER}/), which everyone in the project uses, and writing this prompt deletes it. If it is still wanted, read it first, where it was asked for.`;
 /** Why dp asks about an answer to the very prompt that is about to be written. */
-const UNSEALED = "but dp cannot tell that your own agent wrote it: the folder held another prompt meanwhile, the project was moved, or somebody else put it there";
+const UNSEALED = "but dP cannot tell that your own agent wrote it: the folder held another prompt meanwhile, the project was moved, or somebody else put it there";
 export const UNSEALED_ANSWER = `An answer to this same prompt lies in BMO's hand-off folder (${BMO_HANDOFF_FOLDER}/), ${UNSEALED}. You can keep it and read it. Writing over it deletes it.`;
 /** The same where the answer is read without a question: in the terminal. */
 export const UNSEALED_READ = `This is an answer to this same prompt, ${UNSEALED}. Trust it only as far as you trust where it came from.`;
@@ -762,7 +762,7 @@ export function handoffBackendAt(dir: string, folder: string = HANDOFF_FOLDER): 
       if (!r.manifest || r.manifest.hash !== promptHash(req.system, req.user)) {
         return Promise.reject(new BmoError("refused", "result.json was written for another prompt (the folder was rewritten, or the inputs changed). Write the handoff again and run the new prompt."));
       }
-      if (r.manifest.promptVersion !== PROMPT_VERSION) return Promise.reject(new BmoError("refused", `The handoff was written by prompt ${r.manifest.promptVersion}; this dp uses ${PROMPT_VERSION}.`));
+      if (r.manifest.promptVersion !== PROMPT_VERSION) return Promise.reject(new BmoError("refused", `The handoff was written by prompt ${r.manifest.promptVersion}; this dP uses ${PROMPT_VERSION}.`));
       return Promise.resolve({ text: r.raw });
     },
   };
@@ -782,7 +782,7 @@ export function pastedBackendAt(dir: string, text: string): Backend {
       if (!m || m.hash !== promptHash(req.system, req.user)) {
         return Promise.reject(new BmoError("refused", "The reply was written for another prompt (the folder was rewritten, or the inputs changed). Write the handoff again and run the new prompt."));
       }
-      if (m.promptVersion !== PROMPT_VERSION) return Promise.reject(new BmoError("refused", `The handoff was written by prompt ${m.promptVersion}; this dp uses ${PROMPT_VERSION}.`));
+      if (m.promptVersion !== PROMPT_VERSION) return Promise.reject(new BmoError("refused", `The handoff was written by prompt ${m.promptVersion}; this dP uses ${PROMPT_VERSION}.`));
       return Promise.resolve({ text });
     },
   };
@@ -801,7 +801,7 @@ export function testHandoffRoute(projectDir: string): { result: "works" | "refus
     dir = openBmoHandoffDir(projectDir, true)!;
   } catch (e) {
     if (e instanceof BmoError) return { result: "refused", reason: e.message };
-    return { result: "unreachable", reason: `dp cannot make ${BMO_HANDOFF_FOLDER}/: ${(e as Error).message}` };
+    return { result: "unreachable", reason: `dP cannot make ${BMO_HANDOFF_FOLDER}/: ${(e as Error).message}` };
   }
   const probe = path.join(dir, `.dp-probe-${process.pid}-${Date.now()}.tmp`);
   let wrote = false;
@@ -809,7 +809,7 @@ export function testHandoffRoute(projectDir: string): { result: "works" | "refus
     fs.writeFileSync(probe, "dp\n", { flag: "wx", mode: 0o600 });
     wrote = true;
   } catch (e) {
-    return { result: "unreachable", reason: `dp cannot write in ${BMO_HANDOFF_FOLDER}/: ${(e as NodeJS.ErrnoException).code ?? (e as Error).message}` };
+    return { result: "unreachable", reason: `dP cannot write in ${BMO_HANDOFF_FOLDER}/: ${(e as NodeJS.ErrnoException).code ?? (e as Error).message}` };
   } finally {
     // Only the probe this call wrote is removed (a file of that name already there is left as it is).
     if (wrote) fs.rmSync(probe, { force: true });
@@ -822,23 +822,23 @@ export function testHandoffRoute(projectDir: string): { result: "works" | "refus
     return { result: "refused", reason: e instanceof BmoError ? e.message : "result.json could not be read." };
   }
   if (!manifest) {
-    if (result) return { result: "refused", reason: "The answer in result.json was written for another prompt: the folder holds no prompt dp wrote. Write the handoff again." };
-    return { result: "works", reason: `dp can write ${BMO_HANDOFF_FOLDER}/; no prompt has been written there yet.` };
+    if (result) return { result: "refused", reason: "The answer in result.json was written for another prompt: the folder holds no prompt dP wrote. Write the handoff again." };
+    return { result: "works", reason: `dP can write ${BMO_HANDOFF_FOLDER}/; no prompt has been written there yet.` };
   }
   if (manifest.promptVersion !== PROMPT_VERSION)
-    return { result: "refused", reason: `The prompt in the folder was written by prompt ${manifest.promptVersion}; this dp uses ${PROMPT_VERSION}. Write the handoff again.` };
-  if (!result) return { result: "works", reason: `dp can write ${BMO_HANDOFF_FOLDER}/; the prompt there waits for an answer in ${RESULT_FILE}.` };
+    return { result: "refused", reason: `The prompt in the folder was written by prompt ${manifest.promptVersion}; this dP uses ${PROMPT_VERSION}. Write the handoff again.` };
+  if (!result) return { result: "works", reason: `dP can write ${BMO_HANDOFF_FOLDER}/; the prompt there waits for an answer in ${RESULT_FILE}.` };
   let older: boolean;
   try {
     older = fs.statSync(path.join(dir, RESULT_FILE)).mtimeMs < fs.statSync(path.join(dir, MANIFEST_FILE)).mtimeMs;
   } catch (e) {
     // A file removed or replaced while the test looks: a plain answer, never an error of the route.
     const code = (e as NodeJS.ErrnoException).code;
-    if (code === "ENOENT") return { result: "refused", reason: `The files in ${BMO_HANDOFF_FOLDER}/ changed while dp looked at them. Try again.` };
-    return { result: "unreachable", reason: `dp cannot read the files in ${BMO_HANDOFF_FOLDER}/: ${code ?? (e as Error).message}` };
+    if (code === "ENOENT") return { result: "refused", reason: `The files in ${BMO_HANDOFF_FOLDER}/ changed while dP looked at them. Try again.` };
+    return { result: "unreachable", reason: `dP cannot read the files in ${BMO_HANDOFF_FOLDER}/: ${code ?? (e as Error).message}` };
   }
   if (older) return { result: "refused", reason: "The answer in result.json was written for another prompt: it is older than the prompt in the folder. Give the new prompt to your agent." };
   if (manifest.refused !== undefined && resultHash(result.raw) === manifest.refused)
-    return { result: "refused", reason: `dp read the answer in ${RESULT_FILE} and could not use it. Ask your agent to correct it, or write the prompt again.` };
+    return { result: "refused", reason: `dP read the answer in ${RESULT_FILE} and could not use it. Ask your agent to correct it, or write the prompt again.` };
   return { result: "works", reason: `${RESULT_FILE} is there for the prompt in ${BMO_HANDOFF_FOLDER}/; read it back from BMO to check it.` };
 }

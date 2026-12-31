@@ -63,7 +63,7 @@ export const isProblem = (x: object): x is ContractProblem => "problem" in x;
 
 // ------------------------------------------------------------------ the text of a file
 
-const NOT_JSON = "it is not JSON, and dp reads JSON only: export it to JSON";
+const NOT_JSON = "it is not JSON, and dP reads JSON only: export it to JSON";
 
 /** The document of a contract file, or why dp cannot use it. */
 export function readContractText(text: string): ContractDoc | ContractProblem {

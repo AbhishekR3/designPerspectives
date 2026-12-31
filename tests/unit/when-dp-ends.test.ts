@@ -16,7 +16,7 @@ afterEach(() => {
   for (const end of children.splice(0)) end();
 });
 
-describe("what waits for the end of dp", () => {
+describe("what waits for the end of dP", () => {
   it("is listened for while something waits, and no longer", async () => {
     const before = handlers();
     const more = before.map((n) => n + 1);
@@ -107,8 +107,8 @@ whenDpEnds(() => say("last"));
 `;
 const DONE = ["first, the program is ended", "second", "last"];
 
-describe("when dp ends", () => {
-  it.each(["SIGINT", "SIGTERM", "SIGHUP"] as const)("by %s: the program first, then the work, each once, and dp ends by that signal", async (signal) => {
+describe("when dP ends", () => {
+  it.each(["SIGINT", "SIGTERM", "SIGHUP"] as const)("by %s: the program first, then the work, each once, and dP ends by that signal", async (signal) => {
     const p = await program(`${WAITING}say("ready");`);
     await p.until("ready");
     p.kill(signal);
@@ -122,7 +122,7 @@ describe("when dp ends", () => {
     expect(p.said()).toEqual(DONE);
   });
 
-  it("by a signal that dp handles itself, as dp serve does: once, though the exit follows; what comes to wait after that is done at the exit", async () => {
+  it("by a signal that dP handles itself, as dp serve does: once, though the exit follows; what comes to wait after that is done at the exit", async () => {
     const p = await program(`
 const close = (): never => { say("closed"); whenDpEnds(() => say("came later")); process.exit(0); };
 process.on("SIGTERM", () => void setTimeout(close, 50));

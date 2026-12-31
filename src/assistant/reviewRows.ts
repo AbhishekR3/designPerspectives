@@ -29,7 +29,7 @@ export interface AskedEntry {
 }
 
 export const NO_ANSWER = "No answer.";
-export const NO_CITATION = "No citation dp could check.";
+export const NO_CITATION = "No citation dP could check.";
 export const ONLY_DECISIONS = "It cites only decisions, and nothing of the design that goes against this one.";
 export const NO_STARS = "BMO proposes no stars.";
 export const OFF_SCALE = `is not on the scale: ${STARS_MIN} to ${STARS_MAX} stars in steps of ${STARS_STEP}.`;
@@ -172,7 +172,7 @@ function dpLine(dp: DesignReviewCheck): string {
     gone: "the finding is no longer there",
     none: "has no check for this",
   };
-  return `  - dp's own check: ${word[state]}`;
+  return `  - dP's own check: ${word[state]}`;
 }
 
 export function reviewMarkdown(r: BmoReview, checked: BmoCitedAnswer, mark: StatementMark = noMark): string {

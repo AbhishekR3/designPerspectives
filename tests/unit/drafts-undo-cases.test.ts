@@ -124,7 +124,7 @@ describe("who may", () => {
   });
 });
 
-describe("a file of the model changed outside dp after an apply", () => {
+describe("a file of the model changed outside dP after an apply", () => {
   it.each(["workspace.json", "decisions/0001-keep-one-store.md"])("%s: undo writes nothing over it, and the state names the apply and its copy to those it may tell", async (file) => {
     const s = shop();
     const roles = presetRoles().map((r) => (r.id === "engineer" ? { ...r, permissions: [...presetRoles()[0]!.permissions], cannotSee: ["Internal"] } : r));

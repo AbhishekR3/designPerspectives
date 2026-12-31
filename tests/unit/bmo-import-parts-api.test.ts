@@ -313,7 +313,7 @@ describe("a part asked again", () => {
     expect(backend.calls).toHaveLength(conv.turns.length + 2);
   });
 
-  it("an answer dp cannot use changes nothing of the part that had one, and says so", async () => {
+  it("an answer dP cannot use changes nothing of the part that had one, and says so", async () => {
     let bad = false;
     const { c } = start({ answer: (req) => (bad ? "I could not do it." : answering(req)) });
     const { id } = await split(c);
@@ -361,7 +361,7 @@ describe("the draft of some of the parts", () => {
     await send(c, { conversation: id, turn: 1 });
     const part = await draft(c, id);
     expect(part.warnings.length).toBeGreaterThan(0);
-    for (const w of part.warnings) expect(w.message).toMatch(/dp finds no object for the candidate "c2:/);
+    for (const w of part.warnings) expect(w.message).toMatch(/dP finds no object for the candidate "c2:/);
     expect((await open(c, id)).draft).toMatchObject({ id: part.draftId, parts: [1] });
     expect((await drafts(c))[0].description).toContain(`from 1 part of ${turns.length} (1)`);
     await sendAll(c, id);
@@ -418,7 +418,7 @@ describe("the draft of some of the parts", () => {
     await sendAll(c, id);
     fs.rmSync(path.join(dir, "architecture", "import", "evidence.json"));
     const made = await draft(c, id);
-    expect(made.warnings[0]!.message).toMatch(/^dp could not look up the candidates of the scan/);
+    expect(made.warnings[0]!.message).toMatch(/^dP could not look up the candidates of the scan/);
     expect((await drawn(c, made.draftId)).names).toEqual(SERVICES.map(title).sort());
   });
 });
@@ -808,7 +808,7 @@ describe("a part handed to the person's own agent", () => {
     expect(files(dir)).toEqual([]);
   });
 
-  it("an answer dp cannot use keeps the files, so the agent can try again", async () => {
+  it("an answer dP cannot use keeps the files, so the agent can try again", async () => {
     const { c, dir } = start();
     const { id } = await split(c, { ...C2, route: "handoff" });
     const { tag } = await write(c, dir, { conversation: id, turn: 1 });

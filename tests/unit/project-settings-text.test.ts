@@ -190,6 +190,6 @@ describe("a project without its code", () => {
 
   it("an empty landscape offers no start from the code, and says why", () => {
     const place = { main: true, catalog: false, mayEdit: true, mayImport: true, mayDraft: true, mayBmo: false, codeOff: off };
-    expect(emptyCard(place)).toMatchObject({ code: false, hand: true, note: `dp cannot start from the code now. ${off}` });
+    expect(emptyCard(place)).toMatchObject({ code: false, hand: true, note: `dP cannot start from the code now. ${off}` });
   });
 });

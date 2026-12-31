@@ -10,7 +10,7 @@ export const TALK_ONLY_MAIN = "Talk it through is about the main model. Switch t
 /** Under each question: the person is never held to BMO's options. */
 export const TALK_OWN_ANSWER = "You can always answer in your own words.";
 export const TALK_NO_EVIDENCE = "no evidence given";
-export const TALK_HELD_BACK = "Not to be answered: the reason that BMO gives for it is not in what dp sent.";
+export const TALK_HELD_BACK = "Not to be answered: the reason that BMO gives for it is not in what dP sent.";
 
 /** The most characters that can be added to a note at once. */
 export const NOTE_ADD_MAX = 8_000;

@@ -46,7 +46,7 @@ describe("a package inside another part", () => {
     const c = i.card("c2:folder:ui");
     expect([c.question, c.why, c.name, c.backed]).toEqual([
       "ui has its own build file inside shop. What is it?",
-      "dp found ui/package.json, and nothing there says that it runs on its own. Until you say so, it counts as a piece of shop.",
+      "dP found ui/package.json, and nothing there says that it runs on its own. Until you say so, it counts as a piece of shop.",
       "ui",
       false,
     ]);

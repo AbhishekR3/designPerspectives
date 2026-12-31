@@ -208,7 +208,7 @@ describe("the seven tasks, end to end with the fake backend", () => {
     const bad = await run("import-level", inputs, ctx, "I could not do it.");
     expect(bad.ok).toBe(false);
     expect(errorsOf(bad)[0]!.message).toMatch(/Not valid JSON/);
-    if (!bad.ok) expect(bad.pasteBack).toMatch(/^dp could not use your answer \(task import-level/);
+    if (!bad.ok) expect(bad.pasteBack).toMatch(/^dP could not use your answer \(task import-level/);
 
     const schema = c2File() as unknown as Record<string, unknown>;
     (schema.objects as Record<string, unknown>[])[0]!.colour = "red";
@@ -280,7 +280,7 @@ describe("the seven tasks, end to end with the fake backend", () => {
     expect(errorsOf(await run("describe-to-model", inputs, ctx, json(file))).map((e) => e.pointer)).toContain("/relationships/0/evidence");
   });
 
-  it("suggest-labels asks about the lines that say nothing, those dp numbered too", () => {
+  it("suggest-labels asks about the lines that say nothing, those dP numbered too", () => {
     const { project } = setup(demoDir());
     expect(unlabelledRelationships(project.workspace)).toEqual([]);
     project.edit((ws) => {
@@ -520,33 +520,33 @@ describe("model text", () => {
  * the preview, the handoff and the run log show, so a text that changed under the same version would be a lie.
  */
 const TEMPLATE_HASHES: Record<string, string> = {
-  "explain-object@6": "d33973ea3e98e720c27a05d5541432306e6647ab",
-  "explain-relationship@6": "c02aa327c065ba2ac06e6e1f12a908226dca45fa",
-  "explain-call@1": "f563cc7d63598fc4b833db2f14e2d6f4ff29aa23",
-  "explain-diagram@6": "2df7fa36689e4a5ce9860d6ea31d90abc12d296b",
-  "ask@6": "9696fe755d7ccab3af3879845cd764de9281501c",
-  "help@4": "1c406d0e7afb84e6f2c53b4872b88eb0ae3c48e3",
-  "challenge@6": "6b58929220a62b8e56a7c345374ff7c42f27bbe0",
-  "draft-summary@6": "1baf542951ff98e7339e1168effffb35cc31b7c7",
-  "decision-from-draft@2": "253b9c9acd1ca4fc6d8961f71d56e8e6d860ef8f",
-  "import-level@4": "949cd04334516e4c37076ea1e5a9e494f4dfb2fd",
-  "import-level-part@2": "df488889df050c0829bf12c85c1af9569426dfb8",
-  "describe-to-model@4": "cc014a531dff2ec658055f662e67525fca43200f",
-  "suggest-labels@4": "6b7207e058534bcab5676d2099c9af1b6ce56ac3",
-  "propose-key-code@1": "73f869473f578a31ed749558b385de0d6de1ad1f",
-  "resolve-imports@1": "79ebc305f5d30cb66b12e089705fc6dac9ee4763",
-  "ask-part@1": "37ded77680f436b41c7625f60bec5974b6f29bfb",
-  "ask-combine@1": "7670a09a2dd6a0322e98b923e0ad9bcec8244efa",
-  "antipattern-review@1": "bbc6b23244f046ae99531d1b978c15e1b985309c",
-  "check-decisions@1": "9ea6e23a7dffe3a73b7c80909c2580e02dad827e",
-  "propose-ratings@1": "cef62c7f1c38d59486cd520cbec09bf4a024ee96",
-  "explain-object-digests@1": "3236f2ce603185de9c8ca7ab66d9ddad30803fe0",
-  "ask-digests@1": "b62ada5d0b4f2b369c302b603722da33ed28b76b",
-  "ask-part-digests@1": "e492abedcdbf47c22a778f23d654a0f50e6fbb2f",
-  "digest-summary@1": "18698c1b2755d00fdbfe6c1ef86876782b4db728",
-  "talk-system@1": "0431bf8e56c7c1956d06947405f95a4613968e55",
-  "talk-container@1": "6ab4fd6dad5a8c54ce416eea13ef03a262c97a0c",
-  "talk-component@1": "da6145857273137e2cbbc8d5a44891b77fdd21ad",
+  "explain-object@6": "ea33a1187625ad59a9fc3fe6a73280510aa918ea",
+  "explain-relationship@6": "4bb73d84262ee24b67ff5ac717be686ffb2566af",
+  "explain-call@1": "1b2d10525e7f7de68ff53fc61cd9355bbcc7435b",
+  "explain-diagram@6": "8aee0d1f007c83450fad1a1c1a11f9ac252cf1e3",
+  "ask@6": "fb971416e26d14950db076df0f907a964a60eaa0",
+  "help@4": "a838bced70631b26bc2be7fe64963299ad56a167",
+  "challenge@6": "7fdf07b96446b647c1223d8c24a09dc72754c9fc",
+  "draft-summary@6": "da7c020bddc1f2d5b5282488182bc677303e692c",
+  "decision-from-draft@2": "932c37e7751de357d0e9eb6200fa592e9d4dcf3d",
+  "import-level@4": "56fa60d16c9c69d4d8d54c635ba73f2e3bbd6ac1",
+  "import-level-part@2": "b4644b68c702184a91547ffcbebcf926d479b930",
+  "describe-to-model@4": "559a85b95565e60068fbc224e4901e56b9b2a194",
+  "suggest-labels@4": "03c5eddc3fbeca87b4982b52261057bfaff06c25",
+  "propose-key-code@1": "a6c5992df714b9bc6cfd36d67bab8069c7e16c32",
+  "resolve-imports@1": "051da74e2fd84fd98cf770e9efa39bfac535f519",
+  "ask-part@1": "d94830eac7c241fd1e5de7711ece16884a89c31c",
+  "ask-combine@1": "35ade38db01b07c5ed48f859c2929e99bbf6793d",
+  "antipattern-review@1": "d8327a087e24bb1f12aa2375ea7d07b54c033870",
+  "check-decisions@1": "24f4ab32836d384a2b5d2a7ab6325529b2c2abce",
+  "propose-ratings@1": "e952e9c511d2128141070c0cd7a0b2a0ebe456bf",
+  "explain-object-digests@1": "e72cfa10da8f129c240bea59de535b00eb60f931",
+  "ask-digests@1": "79316dfe02cc8155c798ce11c224b046a8885354",
+  "ask-part-digests@1": "fd7896668ff7dd9fa587fb6d7e1b7faf5615bbbd",
+  "digest-summary@1": "f13ed11155ee4534a7ec8b29c715f2790be803ce",
+  "talk-system@1": "1156cded97439effeb777a3054e19ad57aeed593",
+  "talk-container@1": "e3422fa61fc86e5f22c30350242d8983b177e06b",
+  "talk-component@1": "3aea181678ba0dd27b32f0edf46be8849764cebe",
 };
 
 function systemHash(id: (typeof TEMPLATE_IDS)[number]): string {
@@ -828,7 +828,7 @@ describe("the preview carries the template and the scope", () => {
     const prompt = path.join(handoffDir(dir), "prompt.md");
     expect(fs.existsSync(prompt)).toBe(false);
     expect(() => writeImportHandoff(project, new Drafts(project, null), disk, { task: "import-level", level: "c2" })).toThrow(
-      "BMO cannot read the code now: the import intake or ignore list has problems, so dp cannot tell which files are closed. Fix them on the Import page.",
+      "BMO cannot read the code now: the import intake or ignore list has problems, so dP cannot tell which files are closed. Fix them on the Import page.",
     );
     expect(fs.existsSync(prompt)).toBe(false);
   });

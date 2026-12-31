@@ -23,7 +23,7 @@ describe("after an undo", () => {
     expect(r.text).toBe('The apply of "Payments split" is undone.\nThe draft is back, and so are 3 code files and 2 comments.');
     expect(r).toMatchObject({ stays: true, offersDraft: true });
   });
-  it("says that a commit dp made stays, and keeps the notice", () => {
+  it("says that a commit dP made stays, and keeps the notice", () => {
     const r = historyReport("undo", applied({ draft: "kept", commit: "1a2b3c4d5e" }));
     expect(r.text).toContain("The commit 1a2b3c4 stays. What undo wrote is a new change that is not committed yet.");
     expect(r.stays).toBe(true);
@@ -70,10 +70,10 @@ describe("after a redo", () => {
   });
 });
 
-describe("after a change outside dp", () => {
+describe("after a change outside dP", () => {
   it("says that the apply cannot be undone any more, and where the copy is while there is one", () => {
     const what = 'the apply of draft "Plan"';
-    const first = 'Files of the model were changed outside dp, so the apply of draft "Plan" cannot be undone here any more.';
+    const first = 'Files of the model were changed outside dP, so the apply of draft "Plan" cannot be undone here any more.';
     expect(lostApplyText({ what, before: 0, copy: null, at: 1 })).toBe(first);
     expect(lostApplyText({ what, before: 0, copy: ".dp/trash/apply-3", at: 1 })).toBe(
       `${first}\nA copy of what it took away is in .dp/trash/apply-3. The file apply.json there says how to bring it back by hand.`,
@@ -85,7 +85,7 @@ describe("after a change outside dp", () => {
 
 describe("in the Apply dialog", () => {
   it("says what Undo brings back", () => {
-    expect(undoBefore(false, true).back).toContain("Undo brings back the model, the draft, the code files that nobody changed since and the comments deleted with it, as long as dp keeps running");
+    expect(undoBefore(false, true).back).toContain("Undo brings back the model, the draft, the code files that nobody changed since and the comments deleted with it, as long as dP keeps running");
     expect(undoBefore(false, false).back).toContain("Undo brings back the model, the draft and the comments deleted with it");
     expect(undoBefore(true, false).back).toContain("the draft as it was");
   });
@@ -96,11 +96,11 @@ describe("in the Apply dialog", () => {
     expect(undoBefore(true, true).draft).toBe("The code edits are written to the code folder. The draft is not deleted.");
   });
   it("says that only the last applies can bring a draft back that goes", () => {
-    for (const code of [true, false]) expect(undoBefore(false, code).back).toMatch(new RegExp(`no file of the model is changed outside dp, and this is one of the last ${APPLIES_KEPT} applies\\.$`));
-    expect(undoBefore(true, false).back).toMatch(/as long as dp keeps running and no file of the model is changed outside dp\.$/); // it stays
+    for (const code of [true, false]) expect(undoBefore(false, code).back).toMatch(new RegExp(`no file of the model is changed outside dP, and this is one of the last ${APPLIES_KEPT} applies\\.$`));
+    expect(undoBefore(true, false).back).toMatch(/as long as dP keeps running and no file of the model is changed outside dP\.$/); // it stays
     expect(undoBefore(true, false).back).not.toContain("code");
     // The code files come from the copy that only the last applies have, also where the draft stays.
-    expect(undoBefore(true, true).back).toMatch(new RegExp(`outside dp\\. The code files that nobody changed since come back too, while this is one of the last ${APPLIES_KEPT} applies\\.$`));
+    expect(undoBefore(true, true).back).toMatch(new RegExp(`outside dP\\. The code files that nobody changed since come back too, while this is one of the last ${APPLIES_KEPT} applies\\.$`));
   });
   it("says why only the model will come back", () => {
     expect(undoModelOnly(".dp/trash must be a plain folder")).toBe("Undo will bring back the model and the comments, not the draft or the code files: .dp/trash must be a plain folder.");

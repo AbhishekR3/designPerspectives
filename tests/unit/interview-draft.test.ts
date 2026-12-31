@@ -125,7 +125,7 @@ describe("a draft from the C1 answers", () => {
     expect(a.file.objects.map((o) => o.id)).toEqual(["api", "worker"]);
   });
 
-  it("keeps dp's ID for a service under another name, which stays verified, and names a host by what was typed", () => {
+  it("keeps dP's ID for a service under another name, which stays verified, and names a host by what was typed", () => {
     const s = shop();
     const host: Asked = {
       id: "c1:host:fraud.example.org",
@@ -614,7 +614,7 @@ describe("the standing questions", () => {
 });
 
 describe("building", () => {
-  it("keeps an item of Approve all that dp cannot check for a person, and accepts one it can", () => {
+  it("keeps an item of Approve all that dP cannot check for a person, and accepts one it can", () => {
     const s = shop();
     const r = build(s, "c1", [stripe(s, { all: true }), stripeLine({ all: true })]);
     const items = itemsOf(s, r.draftId);
@@ -624,7 +624,7 @@ describe("building", () => {
     expect(r).toMatchObject({ pending: 1, unchecked: ["Shop"] });
   });
 
-  it("accepts a typed line between components that the imports do not show, and says that dp could not check it", () => {
+  it("accepts a typed line between components that the imports do not show, and says that dP could not check it", () => {
     const s = withC2();
     applyAll(s, build(s, "c3:api", [component(s, "api/orders", "api"), component(s, "api/billing", "api")]));
     const r = build(s, "c3:api", [{ id: "c3:ask:api:wiring", choice: "some", values: { rows: [{ from: "el:billing", to: "el:orders", what: "Tells it that the money came" }] } }]);

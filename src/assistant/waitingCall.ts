@@ -25,7 +25,7 @@ export function dropWaitingCall(projectDir: string, discard: boolean): "unread" 
     return clearCallHandoff(projectDir, !discard) === "unread" ? "unread" : "done";
   } catch (e) {
     if (e instanceof BmoError) return "done"; // no plain folder: dp wrote nothing there
-    throw new ModelError(`dp could not remove BMO's prompt about a call from ${BMO_HANDOFF_FOLDER}/ (${e instanceof Error ? e.message : String(e)}), so the run log was not cleared either.`);
+    throw new ModelError(`dP could not remove BMO's prompt about a call from ${BMO_HANDOFF_FOLDER}/ (${e instanceof Error ? e.message : String(e)}), so the run log was not cleared either.`);
   }
 }
 

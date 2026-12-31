@@ -116,8 +116,8 @@ export function sourceText(row: Pick<DesignReviewRow, "source" | "decision"> & {
   const type = row.item.review?.from.type;
   if (type === "list") return source ? `Design review list, ${source}` : "Design review list";
   if (type === "note") return source ? `Reference note “${source}”` : "A reference note that is no longer in the library";
-  if (type === "finding") return source ? `A finding of the rule “${source}”` : "A finding of dp";
-  if (type === "rule") return source ? `Rule “${source}”` : "A rule of dp";
+  if (type === "finding") return source ? `A finding of the rule “${source}”` : "A finding of dP";
+  if (type === "rule") return source ? `Rule “${source}”` : "A rule of dP";
   // A number can be another decision's in another version, so it is no name there.
   if (type === "decision") return source ? `${decisionWord(row)} “${source}”` : here ? "A decision that is not in this version any more" : `Decision ${row.item.review?.from.id}`;
   return source ?? type ?? "";
@@ -161,19 +161,19 @@ export function dpText(c: Pick<DesignReviewCheck, "state" | "findings" | "more">
   const known = c.findings.filter((f) => f.acknowledged).length;
   switch (c.state) {
     case "found":
-      return `dp found something: ${plural(c.findings.length + c.more, "finding")}${known ? `, ${known} of them acknowledged` : ""}.`;
+      return `dP found something: ${plural(c.findings.length + c.more, "finding")}${known ? `, ${known} of them acknowledged` : ""}.`;
     case "acknowledged":
-      return "What dp found here is acknowledged.";
+      return "What dP found here is acknowledged.";
     case "clear":
-      return "dp looked and found nothing.";
+      return "dP looked and found nothing.";
     case "gone":
       return "The finding this row is about is no longer there.";
     case "not-checked":
-      return "dp could not check everything here.";
+      return "dP could not check everything here.";
     case "switched-off":
-      return "dp did not look: the rule is switched off in this project.";
+      return "dP did not look: the rule is switched off in this project.";
     case "none":
-      return "dp has no check for this.";
+      return "dP has no check for this.";
   }
 }
 

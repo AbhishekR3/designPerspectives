@@ -63,7 +63,7 @@ export const TESTERS: Partial<Record<CredentialProvider, Tester>> = {
 };
 
 const PROVIDER_LABEL: Record<string, string> = { github: "GitHub", gitlab: "GitLab", other: "other" };
-const LOCKED = "The credential is sealed with another key, so dp cannot open it to test it.";
+const LOCKED = "The credential is sealed with another key, so dP cannot open it to test it.";
 
 /** `git`: the project folders to look for a git token's remote in, in this order (`test`: a stand-in for asking it, in tests); without it there is no test for a git token. */
 export async function testCredential(
@@ -89,10 +89,10 @@ export async function testCredential(
     // The host and then, with nothing in between, the value: a token goes only to the host it was saved with.
     const saved = store.forGit(name);
     const token = store.peek(name);
-    if (!saved) throw new ModelError(`${NO_TOKEN_HOST} dp gives "${name}" to no other.`);
+    if (!saved) throw new ModelError(`${NO_TOKEN_HOST} dP gives "${name}" to no other.`);
     if (token === null) return finish("locked", LOCKED, "");
     const r = await (opts.git.test ?? testGitToken)({ roots: opts.git.roots(), name, host: saved.host, user: GIT_TOKENS[saved.provider].user, token });
-    if (!r) throw new ModelError(`Choose "${name}" for a project's remote first: dp sends a stored token only to the address it was chosen for.`);
+    if (!r) throw new ModelError(`Choose "${name}" for a project's remote first: dP sends a stored token only to the address it was chosen for.`);
     return finish(r.result, r.reason, token, r.record);
   }
   const tester = TESTERS[entry.provider];
@@ -105,7 +105,7 @@ export async function testCredential(
     /* unreadable settings: Ollama's default address, and no address for a server of the person's own */
   }
   const base = tester.base(settings, name);
-  if (!base) throw new ModelError(`Choose "${name}" in the BMO settings first, with the address of your model server: dp sends a stored key only to the address it is chosen for.`);
+  if (!base) throw new ModelError(`Choose "${name}" in the BMO settings first, with the address of your model server: dP sends a stored key only to the address it is chosen for.`);
 
   let key: string | null;
   try {
@@ -152,7 +152,7 @@ async function probe(req: TestRequest, opts: { fetch: DirectFetch; timeoutMs?: n
   } catch (e) {
     const timedOut = (e as Error)?.name === "TimeoutError" || (e as Error)?.name === "AbortError";
     const msg = timedOut ? "it gave no answer in time" : String((e as Error)?.message ?? e);
-    return { result: "unreachable", reason: `dp could not reach ${host}: ${msg}.` };
+    return { result: "unreachable", reason: `dP could not reach ${host}: ${msg}.` };
   }
 }
 
@@ -189,7 +189,7 @@ export async function testDirectRoute(
       v = null;
     }
     if (v === null || !c.usable)
-      return { result: "locked", reason: `The credential "${c.name}" cannot be opened with this server's key (DP_SECRET_KEY or dp's key file), or is for another provider.` };
+      return { result: "locked", reason: `The credential "${c.name}" cannot be opened with this server's key (DP_SECRET_KEY or dP's key file), or is for another provider.` };
     key = v;
   }
   const noKey = keyless ? `${tester.label[0]!.toUpperCase()}${tester.label.slice(1)}` : undefined;

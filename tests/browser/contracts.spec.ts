@@ -101,11 +101,11 @@ test.describe("contracts", () => {
     expect((await contracts(server)).contracts.map((c) => c.relationshipId)).toEqual([WEB]);
   });
 
-  test("a contract of a kind that a newer dp wrote is shown, with nothing to press that would not work", async ({ page, server }) => {
+  test("a contract of a kind that a newer dP wrote is shown, with nothing to press that would not work", async ({ page, server }) => {
     new Project(server.root).edit((ws) => setProp(buildIndex(ws).rel(APP), CONTRACT_KEY, JSON.stringify([{ kind: "newer", file: "api/other.json" }])));
     await openDiagram(page, DIAGRAM);
     const card = (await section(page, APP)).getByTestId("contract-card");
-    await expect(card).toContainText("This version of dp cannot read it, and keeps it as it is.");
+    await expect(card).toContainText("This version of dP cannot read it, and keeps it as it is.");
     await expect(card.getByRole("button")).toHaveCount(0);
   });
 
@@ -241,7 +241,7 @@ test.describe("contracts", () => {
     await page.reload();
     await openDiagram(page, DIAGRAM);
     const panel = await section(page);
-    await expect(panel.getByText("dp keeps at most 60 checks for one relationship, and there are 61 here").first()).toBeVisible();
+    await expect(panel.getByText("dP keeps at most 60 checks for one relationship, and there are 61 here").first()).toBeVisible();
     await expect(panel.getByRole("button", { name: /^Mark all as checked/ })).toHaveCount(0);
     await expect(panel.getByRole("button", { name: "Mark as checked: POST /api/payments/p7 for Web" })).toBeVisible();
   });

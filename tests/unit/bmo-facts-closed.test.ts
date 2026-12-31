@@ -77,7 +77,7 @@ describe("the facts of a path that was closed after the scan", () => {
     expect(facts(["src/orders/vault/**"])).not.toContain("zzvault");
   });
 
-  it("no fact is sent when dp cannot read what is closed", () => {
+  it("no fact is sent when dP cannot read what is closed", () => {
     const p = scanned();
     fs.writeFileSync(intakePath(p.root), "{ not json");
     for (const sel of [EXPLAIN, ASK]) expect(factsOf(p, sel)).toBe("");

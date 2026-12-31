@@ -145,7 +145,7 @@ describe("the folders a project can start from", () => {
 });
 
 describe("what a new project may start with", () => {
-  it("a template dp does not know is refused; a missing one is an empty model; expectModel and brought have to be of their type", async () => {
+  it("a template dP does not know is refused; a missing one is an empty model; expectModel and brought have to be of their type", async () => {
     const dir = newHub();
     const c = hubClient(dir);
     const before = tree(dir);
@@ -243,18 +243,18 @@ describe("a folder that brings its own .dp settings", () => {
     expect(seesLess.hash).not.toBe(seesAll.hash);
   });
 
-  it("a folder in which dp would commit when a draft is applied says so, and is confirmed as the rest (Wave 17a)", async () => {
+  it("a folder in which dP would commit when a draft is applied says so, and is confirmed as the rest (Wave 17a)", async () => {
     const dir = newHub();
     const root = path.join(dir, "cloned");
     write(path.join(root, "main.ts"));
     setCommitsOnApply(root, false);
     expect(broughtSettings(root, [])).toBeNull();
     setCommitsOnApply(root, true);
-    expect(broughtSettings(root, [])).toMatchObject({ roles: [], notSecret: [], also: ["dp would commit each time a draft is applied."] });
+    expect(broughtSettings(root, [])).toMatchObject({ roles: [], notSecret: [], also: ["dP would commit each time a draft is applied."] });
     const c = hubClient(dir);
     const asked = await c.post("/api/hub/projects", { id: "cloned" });
     expect(asked.status).toBe(409);
-    expect(asked.json()).toMatchObject({ detail: expect.stringContaining("commits when a draft is applied"), also: [expect.stringContaining("dp would commit")] });
+    expect(asked.json()).toMatchObject({ detail: expect.stringContaining("commits when a draft is applied"), also: [expect.stringContaining("dP would commit")] });
     await ok(c.post("/api/hub/projects", { id: "cloned", brought: asked.json().hash }));
     expect(onApplySetting(root)).toBe("on");
   });
@@ -267,7 +267,7 @@ describe("a folder that brings its own .dp settings", () => {
     const at = "2026-12-25T10:00:00.000Z";
     const address = "https://git.example.org/team/shop.git";
     proposed({ address, by: "boss\u001b[31m\nyes", at });
-    expect(broughtSettings(root, [])).toMatchObject({ roles: [], notSecret: [], also: [`dp would ask to accept ${address} for the remote, as proposed by boss [31m yes.`] });
+    expect(broughtSettings(root, [])).toMatchObject({ roles: [], notSecret: [], also: [`dP would ask to accept ${address} for the remote, as proposed by boss [31m yes.`] });
     const c = hubClient(dir);
     const asked = await c.post("/api/hub/projects", { id: "cloned" });
     expect(asked.status).toBe(409);
@@ -276,7 +276,7 @@ describe("a folder that brings its own .dp settings", () => {
     proposed({ address: "https://git.example.org/team/other.git", by: null, at });
     expect((await c.post("/api/hub/projects", { id: "cloned", brought: asked.json().hash })).status).toBe(409);
     const again = broughtSettings(root, []);
-    expect(again?.also).toEqual(["dp would ask to accept https://git.example.org/team/other.git for the remote."]);
+    expect(again?.also).toEqual(["dP would ask to accept https://git.example.org/team/other.git for the remote."]);
     await ok(c.post("/api/hub/projects", { id: "cloned", brought: again?.hash }));
     expect(fs.existsSync(path.join(root, ".dp", "push.json")), "nothing is deleted").toBe(true);
     expect(onApplySetting(root), "a yes to this is no yes to commits").toBe("off");
@@ -291,7 +291,7 @@ describe("a folder that brings its own .dp settings", () => {
     write(path.join(root, "main.ts"));
     write(path.join(root, ".dp", "commit.json"), '{"onApply": true}');
     expect(onApplySetting(root)).toBe("ignored");
-    expect(broughtSettings(root, [])?.also).toEqual(["dp would commit each time a draft is applied."]);
+    expect(broughtSettings(root, [])?.also).toEqual(["dP would commit each time a draft is applied."]);
     const c = hubClient(dir);
     const asked = await c.post("/api/hub/projects", { id: "cloned" });
     expect(asked.status).toBe(409);

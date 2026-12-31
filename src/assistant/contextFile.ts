@@ -331,7 +331,7 @@ ${DATA_IN_BLOCKS}
       made = written(longest);
     }
     // As for the file: more to mask in the whole would take the end of a block with it.
-    if (masked(made.text) !== made.text) throw new ModelError("Something that looks like a secret runs over more than one part of the overview, so dp does not give it.");
+    if (masked(made.text) !== made.text) throw new ModelError("Something that looks like a secret runs over more than one part of the overview, so dP does not give it.");
     const leftOut = made.left.map(({ count, how }) => ({ what: `${count[0]} ${thingsOf(count)}`, reason: `budget: ${how}` }));
     return { response: { ...(role === undefined ? {} : { builtFor: role }), text: made.text, leftOut }, markdown: made.text };
   });
@@ -391,10 +391,10 @@ function targetOf(project: Project, role: AsRole | null, file: string): string {
   const shared = foldersAbove(target).find((dir) => insideFolder(dir, root)) ?? path.parse(target).root;
   const below = path.relative(shared, target).split(path.sep);
   if (below.some((part) => part.startsWith(".")) || target.split(path.sep).some((part) => /^\.(?:dp|git)$/i.test(part)))
-    throw no("dp writes nothing in a folder, and no file, with a name that starts with a dot.");
+    throw no("dP writes nothing in a folder, and no file, with a name that starts with a dot.");
 
   const model = realLoose(project.dir);
-  if (insideFolder(model, target) && folder !== model) throw no(`in ${ARCH_DIR}/ the file can only be beside the model: the folders there hold what dp keeps.`);
+  if (insideFolder(model, target) && folder !== model) throw no(`in ${ARCH_DIR}/ the file can only be beside the model: the folders there hold what dP keeps.`);
   for (const dir of foldersAbove(target)) {
     if (dir !== model && isModelFolder(dir)) throw no("that is in the folder of another model.");
     if (path.basename(dir).toLowerCase() === REFERENCE_DIR && present(path.join(path.dirname(dir), "hub.json"))) throw no("that folder holds the reference notes of a hub.");
@@ -419,18 +419,18 @@ function lookAt(shown: string, target: string): { bytes: Buffer; mode: number } 
     throw refusal(shown, `it is there and cannot be read (${errno(e) ?? "unknown error"}).`);
   }
   if (got === null) return null;
-  if (got === "link") throw refusal(shown, "that is a link, and dp does not write through one. Name the file itself.");
+  if (got === "link") throw refusal(shown, "that is a link, and dP does not write through one. Name the file itself.");
   if (got === "not a file") throw refusal(shown, "that is not a plain file.");
-  if (got === "too large") throw refusal(shown, "dp did not make the file that is there, so it stays as it is. Name another file.");
+  if (got === "too large") throw refusal(shown, "dP did not make the file that is there, so it stays as it is. Name another file.");
   return { bytes: got, mode };
 }
 
 const errno = (e: unknown): string | null => (e instanceof Error && "code" in e && typeof e.code === "string" ? e.code : null);
 
 const NOT_OURS = {
-  other: "dp did not make the file that is there, so it stays as it is. Name another file, or move that one first.",
-  changed: "somebody changed the file since dp wrote it, so it stays as it is. Put what they added into the model or into a file of its own, delete this one and run the command again.",
-  "another version": "another version of dp made the file that is there, so it stays as it is. Delete it and run the command again.",
+  other: "dP did not make the file that is there, so it stays as it is. Name another file, or move that one first.",
+  changed: "somebody changed the file since dP wrote it, so it stays as it is. Put what they added into the model or into a file of its own, delete this one and run the command again.",
+  "another version": "another version of dP made the file that is there, so it stays as it is. Delete it and run the command again.",
 } as const satisfies Record<Exclude<ReturnType<typeof madeBy>, "dp">, string>;
 
 /** Write the file, unless it holds exactly this already. `file`: as it was typed. Throws `ExportRefused`; nothing is changed then. */
@@ -445,13 +445,13 @@ export function writeContextFile(env: BmoEnv, role: AsRole | null, file: string)
   // To make the text takes a moment, in which a person can save the file and a folder can become a link.
   const folder = path.dirname(target);
   const stillThere = (): void => {
-    if (realFolder(folder) !== folder) throw refusal(file, "its folder changed while dp made the text. Run the command again.");
+    if (realFolder(folder) !== folder) throw refusal(file, "its folder changed while dP made the text. Run the command again.");
   };
   try {
     if (old)
       atomicWrite(target, text, old.mode, () => {
         stillThere();
-        if (!lookAt(file, target)?.bytes.equals(old.bytes)) throw refusal(file, "somebody changed the file while dp made the text, so it stays as it is.");
+        if (!lookAt(file, target)?.bytes.equals(old.bytes)) throw refusal(file, "somebody changed the file while dP made the text, so it stays as it is.");
       });
     else {
       stillThere();
@@ -460,7 +460,7 @@ export function writeContextFile(env: BmoEnv, role: AsRole | null, file: string)
   } catch (e) {
     const code = errno(e);
     if (e instanceof ExportRefused || code === null) throw e;
-    throw refusal(file, code === "EEXIST" ? "somebody put a file there while dp made the text, so it stays as it is." : `it could not be written (${code}).`);
+    throw refusal(file, code === "EEXIST" ? "somebody put a file there while dP made the text, so it stays as it is." : `it could not be written (${code}).`);
   }
   return { bytes: text.length, written: true };
 }

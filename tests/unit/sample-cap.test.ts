@@ -243,14 +243,14 @@ describe("dp check", () => {
     lengthen(dir, "STEPMARK", 1234);
     return { dir };
   }
-  const sentence = (holder: string, n: string) => `${holder}: its sample is ${n} characters; dp takes 1,000 at most. Nothing was changed.`;
+  const sentence = (holder: string, n: string) => `${holder}: its sample is ${n} characters; dP takes 1,000 at most. Nothing was changed.`;
 
   it("warns once per long sample, with the exact sentence, and changes nothing on disk", async () => {
     const { dir } = await longModel();
     const before = filesOf(dir);
     const res = checkProject(new Project(dir));
     expect(res.errors).toEqual([]);
-    expect(res.warnings.filter((w) => w.includes("dp takes"))).toEqual([
+    expect(res.warnings.filter((w) => w.includes("dP takes"))).toEqual([
       sentence('Relationship "Ana → Web"', "2,000"),
       sentence('Relationship "Web → Api", stage "Parse"', "1,001"),
       sentence('Flow "Buy", step 1', "1,234"),
@@ -285,9 +285,9 @@ describe("dp check", () => {
   it("the demo gives no such warning, and none in a draft's own check beyond main", async () => {
     const dir = demoDir();
     const res = checkProject(new Project(dir));
-    expect(res.warnings.filter((w) => w.includes("dp takes"))).toEqual([]);
+    expect(res.warnings.filter((w) => w.includes("dP takes"))).toEqual([]);
     const withDraft = checkProject(new Project(demoDir({ withSampleDraft: true })));
-    expect(withDraft.warnings.filter((w) => w.includes("dp takes"))).toEqual([]);
+    expect(withDraft.warnings.filter((w) => w.includes("dP takes"))).toEqual([]);
   });
 
   it("warns on the main model only: a long sample that is only in a draft is not named", async () => {
@@ -299,6 +299,6 @@ describe("dp check", () => {
     expect(text).toContain("DRAFTMARK");
     fs.writeFileSync(file, text.replace("DRAFTMARK", "D".repeat(3000)));
     const res = checkProject(new Project(dir));
-    expect(res.warnings.filter((w) => w.includes("dp takes"))).toEqual([]);
+    expect(res.warnings.filter((w) => w.includes("dP takes"))).toEqual([]);
   });
 });

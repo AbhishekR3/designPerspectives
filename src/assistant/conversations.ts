@@ -171,7 +171,7 @@ const KIND_OF: Readonly<Record<BmoTaskId, ConversationKind | null>> = {
 export const kindOf = (x: Pick<StoredConversation, "task"> | Pick<StoredTurn, "selectors">): ConversationKind | null => KIND_OF["task" in x ? x.task : x.selectors.task];
 
 /** What the person is told when a run's answer cannot be stored because of a "send as it is" choice (`answerToStore` gave null). */
-export const NOT_STORED_AS_IS = "This run sent a value as it is that dp cannot take out of the answer with certainty, so the answer is shown but not stored.";
+export const NOT_STORED_AS_IS = "This run sent a value as it is that dP cannot take out of the answer with certainty, so the answer is shown but not stored.";
 /** The same for a part of an import, whose file is kept as it is or not at all. */
 export const FILE_NOT_STORED =
   "The answer holds a value that this run sent as it is, or something that looks like a secret, so it is shown but not stored. Ask the part again without sending that value.";
@@ -226,7 +226,7 @@ function openFolder(projectRoot: string, owner: string, make: boolean): string |
     // The owner's own folder is named by a hash, which says nothing to a person.
     const shown = e.rel.endsWith(`/${owner}`) ? `a folder in ${REL}` : e.rel;
     if (e.kind === "plain") throw new StoreProblem(`${shown} must be a plain folder (not a link or a file), so BMO conversations are not stored.`);
-    throw new StoreProblem(`dp cannot ${e.kind} ${shown} (${e.code}), so BMO conversations are not stored.`);
+    throw new StoreProblem(`dP cannot ${e.kind} ${shown} (${e.code}), so BMO conversations are not stored.`);
   }
 }
 
@@ -803,7 +803,7 @@ export class ConversationStore {
       fs.unlinkSync(path.join(openFolder(this.#root, this.#owner, false)!, `${id}.json`));
     } catch (e) {
       if (isMissing(e)) return false;
-      throw new BmoError("refused", `dp could not delete the conversation (${codeOf(e)}).`);
+      throw new BmoError("refused", `dP could not delete the conversation (${codeOf(e)}).`);
     }
     this.#clearPrompt();
     return true;
@@ -826,20 +826,20 @@ export class ConversationStore {
   /** Write one conversation and give it as it is read back. */
   #write(c: StoredConversation): StoredConversation {
     const talk = kindOf(c) === "talk";
-    if (c.turns.length > LIMITS.turns) throw new BmoError("refused", talk ? TALK_TURNS : `This conversation has ${LIMITS.turns} turns, the most dp keeps in one. Start a new conversation.`);
+    if (c.turns.length > LIMITS.turns) throw new BmoError("refused", talk ? TALK_TURNS : `This conversation has ${LIMITS.turns} turns, the most dP keeps in one. Start a new conversation.`);
     let kept: StoredConversation;
     try {
       const raw = { id: c.id, title: titleOf(c.title), task: c.task, version: c.version, created: c.created, updated: c.updated, turns: c.turns.map(turnToWrite), draft: c.draft, talk: c.talk };
       kept = readConversation(JSON.parse(JSON.stringify(raw)));
     } catch {
       // Not written: `list` would skip it. A cite with its quote ends here too (an answer that did not go through `answerToStore`).
-      throw new BmoError("refused", "dp could not store this conversation: it holds something that dp does not keep.");
+      throw new BmoError("refused", "dP could not store this conversation: it holds something that dP does not keep.");
     }
     try {
       const key = keyForWriting(this.#keys(), WORDS);
       const bytes = sealedFile(key, this.#owner, kept);
       if (bytes.length > LIMITS.bytes)
-        throw new BmoError("refused", talk ? TALK_FULL : `This conversation would be larger than ${LIMITS.bytes / 1_000_000} MB, the most dp keeps in one. Start a new conversation.`);
+        throw new BmoError("refused", talk ? TALK_FULL : `This conversation would be larger than ${LIMITS.bytes / 1_000_000} MB, the most dP keeps in one. Start a new conversation.`);
       const first = openFolder(this.#root, this.#owner, false) === null;
       const dir = openFolder(this.#root, this.#owner, true)!;
       if (first && !this.#readOnly) {
@@ -852,7 +852,7 @@ export class ConversationStore {
       atomicWrite(path.join(dir, `${kept.id}.json`), bytes, 0o600);
     } catch (e) {
       if (e instanceof BmoError) throw e;
-      throw new BmoError("refused", e instanceof StoreProblem ? e.message : `dp could not write the conversation (${codeOf(e)}).`);
+      throw new BmoError("refused", e instanceof StoreProblem ? e.message : `dP could not write the conversation (${codeOf(e)}).`);
     }
     return kept;
   }
@@ -997,7 +997,7 @@ export function removeConversationsOf(projectRoot: string, owner: string): void 
     const dir = openFolder(projectRoot, owner, false);
     if (dir) fs.rmSync(dir, { recursive: true, force: true }); // a link inside is removed as a link
   } catch (e) {
-    throw new BmoError("refused", e instanceof StoreProblem ? e.message.replace("are not stored", "are not deleted") : `dp could not delete them (${codeOf(e)}).`);
+    throw new BmoError("refused", e instanceof StoreProblem ? e.message.replace("are not stored", "are not deleted") : `dP could not delete them (${codeOf(e)}).`);
   }
 }
 
@@ -1022,7 +1022,7 @@ export function removeConversationsOfPerson(projects: readonly { name: string; r
     tried(`A prompt of ${user.name} in ${p.name}, written for their own agent, could not be looked for or deleted`, () => clearBmoHandoffOf(p.root, owner, () => true));
   }
   const elsewhere = hub
-    ? `dp looked in the projects that the hub lists now. A project that was taken off the list with its files kept can still hold BMO conversations of ${user.name}, in ${REL}/${owner}/, and a prompt written for their agent, in ${BMO_HANDOFF_FOLDER}/. Delete them there if they should go too.`
+    ? `dP looked in the projects that the hub lists now. A project that was taken off the list with its files kept can still hold BMO conversations of ${user.name}, in ${REL}/${owner}/, and a prompt written for their agent, in ${BMO_HANDOFF_FOLDER}/. Delete them there if they should go too.`
     : null;
   return { failed, elsewhere };
 }
@@ -1169,16 +1169,16 @@ export function leftOutToStore(leftOut: readonly BmoLeftOut[]): BmoLeftOut[] {
 /** What is said of a talk where only a question or an import has a place. */
 export const IS_TALK = "This is your talk with BMO about the system";
 const TALK_AGAIN = "Start again to go on. That deletes what was said so far.";
-const TALK_TURNS = `Your talk has ${LIMITS.turns} runs, the most dp keeps. ${TALK_AGAIN}`;
-const TALK_FULL = `Your talk has no room for more: dp keeps at most ${LIMITS.bytes / 1_000_000} MB of it. ${TALK_AGAIN}`;
+const TALK_TURNS = `Your talk has ${LIMITS.turns} runs, the most dP keeps. ${TALK_AGAIN}`;
+const TALK_FULL = `Your talk has no room for more: dP keeps at most ${LIMITS.bytes / 1_000_000} MB of it. ${TALK_AGAIN}`;
 
 /** Why a conversation takes no further question, or null. Asked before the run: an answer that is paid for should find room. */
 export function fullProblem(c: StoredConversation): string | null {
   const next = "Start a new conversation for the next question.";
   if (kindOf(c) === "talk") return `${IS_TALK}, so it takes no question of the chat. Start a new conversation for it.`;
   if (c.turns.some((t) => kindOf(t) === "import")) return "This conversation holds the parts of an import, so it takes no question. Start a new conversation for it.";
-  if (c.turns.length >= LIMITS.turns) return `This conversation has ${LIMITS.turns} turns, the most dp keeps in one. ${next}`;
-  return Buffer.byteLength(JSON.stringify(c)) > LIMITS.fullBytes ? `This conversation is full: dp keeps at most ${LIMITS.bytes / 1_000_000} MB in one, and the next answers need room. ${next}` : null;
+  if (c.turns.length >= LIMITS.turns) return `This conversation has ${LIMITS.turns} turns, the most dP keeps in one. ${next}`;
+  return Buffer.byteLength(JSON.stringify(c)) > LIMITS.fullBytes ? `This conversation is full: dP keeps at most ${LIMITS.bytes / 1_000_000} MB in one, and the next answers need room. ${next}` : null;
 }
 
 /**
@@ -1191,7 +1191,7 @@ export function noRoomFor(c: StoredConversation, turn: StoredTurn): string | nul
   const replies = (turn.selectors.talk?.cap ?? 0) * BMO_TALK_LIMITS.answerChars * 4;
   if (now + TASKS[turn.selectors.task].maxOutputTokens * 4 + replies <= LIMITS.bytes) return null;
   if (kindOf(c) === "talk") return TALK_FULL;
-  return `This conversation has no room for another answer: dp keeps at most ${LIMITS.bytes / 1_000_000} MB in one. Make the draft from the parts you have, apply it, and import the rest after that.`;
+  return `This conversation has no room for another answer: dP keeps at most ${LIMITS.bytes / 1_000_000} MB in one. Make the draft from the parts you have, apply it, and import the rest after that.`;
 }
 
 /** The title of a conversation that starts with `question`: its first words on one line, masked before they are cut (a cut secret is not recognised). */

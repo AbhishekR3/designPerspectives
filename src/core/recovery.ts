@@ -78,7 +78,7 @@ export class Recovery {
       return privateFolder(this.root, LEVELS, LEVELS.length - 1, make);
     } catch (e) {
       if (!(e instanceof FolderProblem)) throw e;
-      throw new NoCopy(e.kind === "plain" ? `${e.rel} must be a plain folder, not a link or a file` : `dp cannot write ${e.rel} (${e.code})`);
+      throw new NoCopy(e.kind === "plain" ? `${e.rel} must be a plain folder, not a link or a file` : `dP cannot write ${e.rel} (${e.code})`);
     }
   }
 
@@ -112,7 +112,7 @@ export class Recovery {
       return new ApplyCopy(this, name, mark);
     } catch (e) {
       if (e instanceof NoCopy) throw e;
-      throw new NoCopy(`dp cannot write ${TRASH_FOLDER} (${codeOf(e)})`);
+      throw new NoCopy(`dP cannot write ${TRASH_FOLDER} (${codeOf(e)})`);
     }
   }
 
@@ -202,7 +202,7 @@ export class ApplyCopy {
       atomicWrite(path.join(dir, parts.at(-1)!), data, 0o600);
     } catch (e) {
       if (e instanceof NoCopy) throw e;
-      throw new NoCopy(`dp cannot write ${this.shown} (${codeOf(e)})`);
+      throw new NoCopy(`dP cannot write ${this.shown} (${codeOf(e)})`);
     }
   }
 

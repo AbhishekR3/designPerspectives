@@ -96,7 +96,7 @@ async function waitsForLock(w: World, about: string): Promise<void> {
   const hurried = vi.spyOn(performance, "now").mockImplementation(() => (now += 1_000)); // nobody waits for the 5 seconds
   const refused = await w.person.patch("/api/elements/customer", { description: "Hers" });
   hurried.mockRestore();
-  expect([refused.status, refused.json().detail], about).toEqual([422, "Another dp is saving this project at the moment, so this was not saved. Try again."]);
+  expect([refused.status, refused.json().detail], about).toEqual([422, "Another dP is saving this project at the moment, so this was not saved. Try again."]);
   expect(filesOf(w.dir), about).toEqual(before);
   const then = new Date(Date.now() - LOCK_LEFT_MS - 1_000);
   fs.utimesSync(file, then, then);

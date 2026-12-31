@@ -129,7 +129,7 @@ const sourcesOnly = (gate: FileSelector): FileSelector => ({
   ...gate,
   read(rel) {
     const r = gate.read(rel);
-    return "refused" in r || !isContextFile(r.text) ? r : { refused: "dp made it from the model, which is here already" };
+    return "refused" in r || !isContextFile(r.text) ? r : { refused: "dP made it from the model, which is here already" };
   },
 });
 
@@ -189,7 +189,7 @@ export function buildDigest(scanned: Evidence, code: CodeSource, intake: Pick<In
     }.`,
   );
   const na = Object.entries(f.notAnalysable);
-  if (na.length) head.push(`Languages whose imports dp does not read: ${na.map(([k, n]) => `${k} ${n}`).join(", ")}.`);
+  if (na.length) head.push(`Languages whose imports dP does not read: ${na.map(([k, n]) => `${k} ${n}`).join(", ")}.`);
   head.push("", `## Scan facts (${facts.length}); cite one as {"kind": "scan", "fact": "<id>"}`);
   const factLines = facts.map(factLine);
   let edgeLines = 0;

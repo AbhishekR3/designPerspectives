@@ -96,7 +96,7 @@ const byBmo = async (server: Server, section: string): Promise<InterviewCard[]> 
 /** The buttons that fill something of BMO's in. */
 const takes = (page: Page) => page.getByRole("button", { name: /: what BMO suggests for / });
 const FILLED = "Filled in. Not saved yet.";
-const HINT = "BMO's suggestions appear next to dp's. You decide on each one. No draft is made.";
+const HINT = "BMO's suggestions appear next to dP's. You decide on each one. No draft is made.";
 const REPLACES = "A new answer replaces BMO's last one. Suggestions you have not used go away.";
 /** The containers are in the model, and the parts of api and web are asked about. */
 async function atParts(server: Server): Promise<void> {
@@ -119,7 +119,7 @@ async function tabToName(page: Page, name: RegExp): Promise<void> {
 
 // ---------------------------------------------------------------- beside dp's proposal
 
-test("what BMO said is an answer to nothing: it stands beside dp's text, and Enter takes dp's", async ({ page, server }) => {
+test("what BMO said is an answer to nothing: it stands beside dP's text, and Enter takes dP's", async ({ page, server }) => {
   scanned(server.root);
   answered(server.root, SYSTEM);
   const before = await answersOf(server);
@@ -132,7 +132,7 @@ test("what BMO said is an answer to nothing: it stands beside dp's text, and Ent
   const hint = page.getByTestId("iv-hint-description");
   await expect(hint).toContainText(`BMO suggests “${REFUNDS}”`);
   await expect(hint).toContainText("What BMO points to: api/package.json");
-  await expect(hint).toContainText("dp did not check what is written there.");
+  await expect(hint).toContainText("dP did not check what is written there.");
   await expect(page.getByTestId("iv-field-description")).toHaveValue("Payments service");
   await expect(takes(page)).toHaveCount(1);
   // The name of the button says which field and which card it is for.
@@ -155,7 +155,7 @@ test("with the keyboard: Use this fills the field and saves nothing, the next sa
   await openAt(page, `c1|${STRIPE}`);
   await at(page, STRIPE);
   const card = page.getByTestId("iv-card");
-  await expect(card).toContainText("dp would write this.");
+  await expect(card).toContainText("dP would write this.");
   await tabToName(page, /^Use this: what BMO suggests/);
   await page.keyboard.press("Enter");
   const field = page.getByTestId("iv-field-description");
@@ -300,7 +300,7 @@ test("the second click of a double click on Use this direction saves nothing", a
   expect(saves).toBe(1);
 });
 
-test("a double click on the button of BMO's text keeps BMO's text, and one on dp's keeps dp's", async ({ page, server }) => {
+test("a double click on the button of BMO's text keeps BMO's text, and one on dP's keeps dP's", async ({ page, server }) => {
   scanned(server.root);
   answered(server.root, SYSTEM, USED);
   await bmoSaid(server, C1);
@@ -311,8 +311,8 @@ test("a double click on the button of BMO's text keeps BMO's text, and one on dp
   expect(dps).not.toBe(REFUNDS);
   // One text takes the place of the other below the field, so after the first click the other button is under the pointer.
   for (const [name, other, holds] of [
-    [/^Use this: what BMO suggests for /, /^Use it: what dp proposes for /, REFUNDS],
-    [/^Use it: what dp proposes for /, /^Use this: what BMO suggests for /, dps],
+    [/^Use this: what BMO suggests for /, /^Use it: what dP proposes for /, REFUNDS],
+    [/^Use it: what dP proposes for /, /^Use this: what BMO suggests for /, dps],
   ] as const) {
     const button = page.getByRole("button", { name });
     await button.scrollIntoViewIfNeeded();
@@ -427,8 +427,8 @@ test("Approve all of these sends nothing of BMO's, on a page of rows and in a gr
   await openAt(page, "c1|rows:lines");
   await expect(row(page, line).getByTestId("iv-hint-label")).toContainText("BMO suggests “Asks to take card payments”");
   const all = page.getByTestId("iv-approve-all");
-  await expect(page.getByTestId("iv-takes-dps")).toHaveText("This takes dp's texts. To use one of BMO's, press its button first.");
-  await expect(all).toHaveAccessibleDescription("This takes dp's texts. To use one of BMO's, press its button first.");
+  await expect(page.getByTestId("iv-takes-dps")).toHaveText("This takes dP's texts. To use one of BMO's, press its button first.");
+  await expect(all).toHaveAccessibleDescription("This takes dP's texts. To use one of BMO's, press its button first.");
   await all.click();
   await expect.poll(async () => (await cardOf(server, line))!.answer?.all).toBe(true);
   expect(JSON.stringify((await cardOf(server, line))!.answer)).not.toContain("Asks to take card payments");
@@ -441,8 +441,8 @@ test("Approve all of these sends nothing of BMO's, on a page of rows and in a gr
   await openAt(page, `c2|${stored}`);
   await at(page, stored);
   await expect(page.getByTestId("iv-hint-label")).toContainText("Keeps the orders in");
-  await expect(page.getByTestId("iv-takes-dps")).toHaveText("This takes dp's texts. To use one of BMO's, open its question.");
-  await expect(all).toHaveAccessibleDescription("This takes dp's texts. To use one of BMO's, open its question.");
+  await expect(page.getByTestId("iv-takes-dps")).toHaveText("This takes dP's texts. To use one of BMO's, open its question.");
+  await expect(all).toHaveAccessibleDescription("This takes dP's texts. To use one of BMO's, open its question.");
   await all.click();
   await expect.poll(async () => (await cardOf(server, stored))!.answer?.all).toBe(true);
   expect(JSON.stringify((await cardOf(server, stored))!.answer)).not.toContain("Keeps the orders in");
@@ -497,8 +497,8 @@ test("what only BMO found: everything a yes would write is in view, Enter and Ap
   await expect(warehouse.getByTestId("iv-field-name")).toHaveValue("Warehouse");
   await expect(warehouse.getByTestId("iv-field-description")).toHaveValue("Packs and ships the books");
   await expect(warehouse.getByTestId("iv-saw")).toContainText("What BMO points to");
-  await expect(warehouse.getByTestId("iv-saw")).toContainText("dp did not check what is written there.");
-  await expect(warehouse.getByTestId("iv-saw")).not.toContainText("What dp saw");
+  await expect(warehouse.getByTestId("iv-saw")).toContainText("dP did not check what is written there.");
+  await expect(warehouse.getByTestId("iv-saw")).not.toContainText("What dP saw");
   await expect(sends.getByTestId("iv-field-label")).toHaveValue("Sends orders to pack to");
   await expect(sends.getByTestId("iv-field-technology")).toHaveValue("HTTPS");
   // What is asked comes before what a yes would write, and the answer says it to a screen reader.
@@ -792,7 +792,7 @@ test("a draft instead: the reply goes with what it is about, and the result name
   await expect(result).toContainText("People and systems: the draft is ready.");
   await expect(result).toHaveAttribute("role", "status");
   await expect(result.getByRole("status")).toHaveCount(0);
-  await expect(page.getByTestId("iv-ask-hint")).toHaveText("BMO's suggestions appear next to dp's. You decide on each one.");
+  await expect(page.getByTestId("iv-ask-hint")).toHaveText("BMO's suggestions appear next to dP's. You decide on each one.");
 });
 
 test("a prompt for another part takes the place of this one: its place says so, and a reply for it is not added", async ({ page, server }) => {
@@ -809,13 +809,13 @@ test("a prompt for another part takes the place of this one: its place says so, 
 
   await openAt(page, "c3:api");
   await expect(page.getByTestId("iv-own-gone")).toHaveText(
-    "The prompt you wrote here is gone: dp keeps one at a time, and the last one was for inside web. Press “Write the prompt” here first. An answer you have already can be pasted after that.",
+    "The prompt you wrote here is gone: dP keeps one at a time, and the last one was for inside web. Press “Write the prompt” here first. An answer you have already can be pasted after that.",
   );
   await expect(page.getByTestId("iv-own-copy-prompt")).toHaveCount(0);
   const reply = page.getByTestId("iv-own-reply");
   await expect(reply).toHaveValue(JSON.stringify(C3));
   await page.getByTestId("iv-own-cards").click();
-  await expect(page.getByTestId("iv-own-problems-detail")).toHaveText("The last prompt dp wrote was for inside web. Press “Write the prompt” here, then paste this answer again.");
+  await expect(page.getByTestId("iv-own-problems-detail")).toHaveText("The last prompt dP wrote was for inside web. Press “Write the prompt” here, then paste this answer again.");
   await expect(page.getByTestId("iv-own-problems-copy")).toHaveCount(0);
   await expect(reply).toHaveValue(JSON.stringify(C3));
   expect((await interview(server)).bmo?.runs ?? {}).toEqual({});
@@ -1017,7 +1017,7 @@ test("text typed while the questions are read again keeps the person there, afte
   await expect(takes(page).first()).toBeVisible();
 });
 
-test("a reply that dp did not take stays in its box, with the steps open, and can be added once dp can store it", async ({ page, server }) => {
+test("a reply that dP did not take stays in its box, with the steps open, and can be added once dP can store it", async ({ page, server }) => {
   scanned(server.root);
   answered(server.root, SYSTEM);
   await chatSteps(page);
@@ -1071,7 +1071,7 @@ test("a pasted reply stays in sight when its prompt goes: the box for a chat app
   await expect(reply).toHaveValue("my reply");
 });
 
-test("a reply that was cut off, for a part that fits in one prompt: dp does not send the person to parts", async ({ page, server }) => {
+test("a reply that was cut off, for a part that fits in one prompt: dP does not send the person to parts", async ({ page, server }) => {
   scanned(server.root);
   answered(server.root, SYSTEM, USED);
   brought(server.root, "c1");
@@ -1145,7 +1145,7 @@ test("a save from the line that is refused: the reason is at the text, and the l
   await expect(page.getByTestId("iv-context-text")).toHaveValue("Another firm runs the warehouse.");
 });
 
-test("the question about lines dp did not see leads to those BMO found, until they are answered", async ({ page, server }) => {
+test("the question about lines dP did not see leads to those BMO found, until they are answered", async ({ page, server }) => {
   scanned(server.root);
   answered(server.root, SYSTEM, USED);
   brought(server.root, "c1");
@@ -1264,7 +1264,7 @@ test("LLM use is off: BMO cannot be asked, and what it said before is still ther
   await expect(takes(page)).toHaveCount(1);
 });
 
-test.describe("dp asks the LLM itself", () => {
+test.describe("dP asks the LLM itself", () => {
   test.use({ bmoFake: { answers: { "import-level": () => JSON.stringify(C1) } } });
   test("the preview, the answer beside the questions, and the way to the first suggestion", async ({ page, server }) => {
     scanned(server.root);
@@ -1287,7 +1287,7 @@ test.describe("dp asks the LLM itself", () => {
   });
 });
 
-test.describe("dp asks the LLM itself, about code with a hidden value", () => {
+test.describe("dP asks the LLM itself, about code with a hidden value", () => {
   test.use({ bmoFake: { answers: { "import-level": () => JSON.stringify(C2) } } });
   test("the preview says that it can stay hidden, and the answer is kept with nothing ticked", async ({ page, server }) => {
     scanned(server.root);
@@ -1298,7 +1298,7 @@ test.describe("dp asks the LLM itself, about code with a hidden value", () => {
     await page.getByTestId("iv-ask").click();
     const hidden = page.getByTestId("bmo-masked");
     await expect(hidden.getByTestId("bmo-send-as-is")).not.toBeChecked();
-    await expect(hidden.getByTestId("bmo-turns-no-all")).toHaveText("You can leave them hidden. dp keeps BMO's answer in the project, so what goes as it is has to be ticked one by one.");
+    await expect(hidden.getByTestId("bmo-turns-no-all")).toHaveText("You can leave them hidden. dP keeps BMO's answer in the project, so what goes as it is has to be ticked one by one.");
     await expect(hidden.getByTestId("bmo-send-all-as-is")).toHaveCount(0);
     await page.getByTestId("bmo-send").click();
     await expect(page.getByTestId("bmo-cards-made").getByTestId("bmo-cards")).toHaveAttribute("data-stored", "true");
@@ -1307,7 +1307,7 @@ test.describe("dp asks the LLM itself, about code with a hidden value", () => {
 
 /** What the fake LLM answers, in this order; the last one stays. */
 let answers: string[] = [];
-test.describe("dp asks the LLM itself, and the answer is not a plain one", () => {
+test.describe("dP asks the LLM itself, and the answer is not a plain one", () => {
   test.use({ opener: "stub", bmoFake: { answers: { "import-level": () => (answers.length > 1 ? answers.shift()! : answers[0]!) } } });
   const ask = async (page: Page) => {
     await page.getByTestId("iv-ask").click();
@@ -1323,7 +1323,7 @@ test.describe("dp asks the LLM itself, and the answer is not a plain one", () =>
     await ask(page);
     await page.getByTestId("bmo-send").click();
     const detail = page.getByTestId("bmo-failed-detail");
-    await expect(detail).toHaveText("There is no JSON answer in this reply: it is text only. dp needs the answer as a JSON object.");
+    await expect(detail).toHaveText("There is no JSON answer in this reply: it is text only. dP needs the answer as a JSON object.");
     await expect(page.getByTestId("bmo-errors")).toHaveCount(0);
     await expect(page.getByTestId("bmo-copy-errors")).toHaveCount(0);
     const again = page.getByTestId("bmo-ask-again");
@@ -1368,7 +1368,7 @@ test.describe("dp asks the LLM itself, and the answer is not a plain one", () =>
     expect((await interview(server)).bmo!.suggestions.length).toBeGreaterThan(0);
   });
 
-  test("what BMO proposed and no question takes is a note of the part, and an answer that dp does not keep is shown with the reason", async ({ page, server }) => {
+  test("what BMO proposed and no question takes is a note of the part, and an answer that dP does not keep is shown with the reason", async ({ page, server }) => {
     const SECRET = "hunter2-card-value";
     answers = [
       JSON.stringify({ ...C1, objects: C1.objects.map((o) => (o.id === "stripe" ? { ...o, owner: "Payments team" } : o)) }),
@@ -1422,7 +1422,7 @@ test.describe("a viewer", () => {
     const rows = page.getByTestId("iv-rows");
     await expect(rows).toContainText("BMO suggests this:");
     await expect(rows).toContainText("Packs and ships the books");
-    await expect(rows).not.toContainText("dp would write this");
+    await expect(rows).not.toContainText("dP would write this");
     await expect(rows.locator("select, input, textarea")).toHaveCount(0);
     await openAt(page, "c1");
     await expect(page.getByTestId("iv-section")).toBeVisible();

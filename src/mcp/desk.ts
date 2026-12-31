@@ -355,7 +355,7 @@ export class Desk {
       [place.root, "the project folder"],
       [codeOf(place), "the code folder"],
       [this.options.dir, this.options.hub ? "the folder of the hub" : "the project folder"],
-      [keyDir(), "dp's own folder"],
+      [keyDir(), "dP's own folder"],
       [os.homedir(), "the home folder"],
     ];
     return names

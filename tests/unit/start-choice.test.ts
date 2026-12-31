@@ -54,7 +54,7 @@ describe("the choices", () => {
   });
 
   it("the start with an LLM says that BMO's part is optional and that a person decides", () => {
-    expect(startChoice("code-llm").hint).toBe("dp scans the code and asks you questions. BMO can add suggestions to them. You decide on each one.");
+    expect(startChoice("code-llm").hint).toBe("dP scans the code and asks you questions. BMO can add suggestions to them. You decide on each one.");
   });
 
   it("the code choices open the guided import; every other start opens its landscape", () => {
@@ -184,8 +184,8 @@ describe("what the server asks back", () => {
     expect(q.startOnCancel).toBe(true);
     expect(broughtQuestion({ folder: "bank", roles: [], notSecret: ["A"] }).lists).toHaveLength(1);
     // A setting that came alone is named too: a question that lists nothing says nothing.
-    expect(broughtQuestion({ folder: "bank", roles: [], notSecret: [], also: ["dp would commit each time a draft is applied."] }).lists).toEqual([
-      { title: "What dp would do by itself", items: ["dp would commit each time a draft is applied."] },
+    expect(broughtQuestion({ folder: "bank", roles: [], notSecret: [], also: ["dP would commit each time a draft is applied."] }).lists).toEqual([
+      { title: "What dP would do by itself", items: ["dP would commit each time a draft is applied."] },
     ]);
   });
 

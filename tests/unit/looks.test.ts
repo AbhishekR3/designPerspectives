@@ -64,7 +64,7 @@ describe("boxLook", () => {
     expect(boxLook(box(), { colourful: true }, light).quiet).toBeUndefined();
     expect(boxLook(box({ style: { fill: "#08427b" } }), { colourful: true }, dark).quiet).toBeUndefined();
   });
-  test("in both themes, on dp's own cards: every text and the icon can be read with an overlay on and on the stage of a pipeline", () => {
+  test("in both themes, on dP's own cards: every text and the icon can be read with an overlay on and on the stage of a pipeline", () => {
     for (const c of [dark, light]) {
       const values = [...Object.values(c.change), ...Object.values(c.severity), ...Object.values(c.rating), ...Object.values(c.gap), ...c.technology, ...c.metric, ...SWATCHES];
       const looks = [

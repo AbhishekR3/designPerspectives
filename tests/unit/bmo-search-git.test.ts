@@ -299,7 +299,7 @@ describe("git that cannot say which files it ignores", () => {
     expect([...gitIgnored(outer.root, ["tools/in.ts", LONG])]).toEqual(["tools/in.ts"]);
   });
 
-  it("variables that dp was started with name no other repository for it", () => {
+  it("variables that dP was started with name no other repository for it", () => {
     const [mine, other] = [tmpDir(), tmpDir()];
     write(mine, says("a.ts", "b.ts"));
     write(other, says("a.ts"));

@@ -775,7 +775,7 @@ describe("the masking pass", () => {
     expect([...bracketPairs("({)}[(]){(")]).toEqual([2, 3, 0, 0, 6, 7, 0, 0, 0, 0]);
   });
 
-  it("no file of dp's own code ends inside a string, a comment or a hole", () => {
+  it("no file of dP's own code ends inside a string, a comment or a hole", () => {
     const files: string[] = [];
     const walk = (dir: string): void => {
       for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -1023,8 +1023,8 @@ describe("limits", () => {
   });
 
   it("a file with no patterns says so in words", () => {
-    expect(importsIn("notes.md", "import a")).toEqual({ notRead: "dp has no import patterns for Markdown" });
-    expect(importsIn("a.xyz", "import a")).toEqual({ notRead: "dp has no import patterns for this kind of file" });
+    expect(importsIn("notes.md", "import a")).toEqual({ notRead: "dP has no import patterns for Markdown" });
+    expect(importsIn("a.xyz", "import a")).toEqual({ notRead: "dP has no import patterns for this kind of file" });
     expect(definitionsIn("notes.md", "class A {}")).toEqual([]);
     expect([importsIn("a.py", ""), definitionsIn("a.py", "")]).toEqual([{ imports: [], cut: false }, []]);
   });

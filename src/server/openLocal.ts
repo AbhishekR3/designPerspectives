@@ -56,13 +56,13 @@ export interface Opener {
 
 // ------------------------------------------------------------------ refusals
 
-export const NOT_HERE = "Opening a file works only when dp runs on this computer: use Copy path.";
-export const NOT_FROM_HERE = "Opening a file works only from a browser on the computer that runs dp: use Copy path.";
+export const NOT_HERE = "Opening a file works only when dP runs on this computer: use Copy path.";
+export const NOT_FROM_HERE = "Opening a file works only from a browser on the computer that runs dP: use Copy path.";
 export const NEEDS_HEADER = `Opening a file needs the header ${OPEN_HEADER}: 1, which a page on another site cannot send.`;
 export const MAC_OWN_APP =
-  'The file carries an app of its own to open with (an "Open with" set on that file, or a resource fork), so dp will not open it: use Copy path, or remove that setting in Finder.';
-export const MAC_ALIAS = "The file is a Finder alias or is marked as an application, which can open something else, so dp will not open it: use Copy path.";
-export const MAC_CANNOT_CHECK = "dp could not check how macOS would open the file, so it will not open it: use Copy path.";
+  'The file carries an app of its own to open with (an "Open with" set on that file, or a resource fork), so dP will not open it: use Copy path, or remove that setting in Finder.';
+export const MAC_ALIAS = "The file is a Finder alias or is marked as an application, which can open something else, so dP will not open it: use Copy path.";
+export const MAC_CANNOT_CHECK = "dP could not check how macOS would open the file, so it will not open it: use Copy path.";
 
 // ------------------------------------------------------------------ where the request came from
 
@@ -128,7 +128,7 @@ export function openRefusal(opener: Opener | null, c: Context): string | null {
 /** The program and arguments that open `real` (an absolute real path, so never read as an option). `editor`: in the text
  *  editor (macOS `open -t`; Linux has no such choice, so xdg-open opens it in the app for its type). */
 export function openCommand(platform: OpenPlatform, real: string, editor = false): [string, string[]] {
-  if (!path.isAbsolute(real)) throw new ModelError("dp opens a file only by its absolute path.");
+  if (!path.isAbsolute(real)) throw new ModelError("dP opens a file only by its absolute path.");
   if (platform === "darwin") return ["/usr/bin/open", editor ? ["-t", real] : [real]];
   return ["xdg-open", [real]];
 }
@@ -145,7 +145,7 @@ export function startOpener(opener: Opener, real: string, editor = false): Promi
       if (done) return;
       done = true;
       clearTimeout(timer);
-      if (e) reject(new ModelError(`dp could not start ${path.basename(command)} to open the file (${(e as NodeJS.ErrnoException).code ?? "error"}).`));
+      if (e) reject(new ModelError(`dP could not start ${path.basename(command)} to open the file (${(e as NodeJS.ErrnoException).code ?? "error"}).`));
       else resolve();
     };
     // A start that says nothing either way within 5 seconds is taken as started.

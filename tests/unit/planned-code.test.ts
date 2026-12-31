@@ -106,7 +106,7 @@ describe("code edits in a draft", () => {
     expect(text).toContain(`- ${moved}: mapped now, and changed (Security Component)`);
   });
 
-  it("in a folder with more files than dp lists, one that a new file pushes off the list is still mapped", async () => {
+  it("in a folder with more files than dP lists, one that a new file pushes off the list is still mapped", async () => {
     const dir = demoDir();
     for (let i = 0; i < 70; i++) {
       fs.mkdirSync(file(dir, "sample_code/many"), { recursive: true });

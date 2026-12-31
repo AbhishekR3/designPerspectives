@@ -28,7 +28,7 @@ export function changeRules(sc: Sidecar, change: Obj): void {
 
   const on = new Set(parts.presets);
   for (const [id, v] of fieldsOf(change.presets, '"presets"')) {
-    if (!isPresetId(id)) throw new ModelError(`dp has no preset "${id}".`);
+    if (!isPresetId(id)) throw new ModelError(`dP has no preset "${id}".`);
     if (typeof v !== "boolean") throw new ModelError(`The preset "${id}" is on (true) or off (false).`);
     if (v) on.add(id);
     else on.delete(id);
@@ -37,7 +37,7 @@ export function changeRules(sc: Sidecar, change: Obj): void {
   parts.presets = [...on];
 
   for (const [id, v] of fieldsOf(change.overrides, '"overrides"')) {
-    if (!isRuleId(id)) throw new ModelError(`dp has no rule "${id}".`);
+    if (!isRuleId(id)) throw new ModelError(`dP has no rule "${id}".`);
     if (v === null) parts.overrides.delete(id);
     else parts.overrides.set(id, changedRule(sc, id, parts.overrides.get(id), v));
     delete parts.unread.overrides;

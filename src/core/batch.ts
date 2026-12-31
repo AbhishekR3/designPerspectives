@@ -365,13 +365,13 @@ const PEOPLE_ONLY: ReadonlyMap<string, string> = new Map(
       [["usage"], "who uses a part, and how often, is for a person to say"],
       [["details"], "a table can hold connection details that people act on; a fact about the code can go into notes"],
       [["acks"], "whether a finding is accepted is a person's judgement"],
-      [["runUrl"], "dp sends calls to this address when a person tests"],
-      [["otelService"], "dp finds the calls of a part in trace files by it"],
+      [["runUrl"], "dP sends calls to this address when a person tests"],
+      [["otelService"], "dP finds the calls of a part in trace files by it"],
       [["links", "url"], "people open what stands there"],
       [["attachments"], "people open what is attached"],
       [["stages"], "the steps inside a connector are a person's to draw"],
-      [["example", "format"], "a sample can hold real data, and dp checks calls against it"],
-      [["position", "positions", "size", "sizes", "style", "styles"], "dp places the boxes, and people choose how they look"],
+      [["example", "format"], "a sample can hold real data, and dP checks calls against it"],
+      [["position", "positions", "size", "sizes", "style", "styles"], "dP places the boxes, and people choose how they look"],
     ] satisfies [string[], string][]
   ).flatMap(([names, why]) => names.map((name): [string, string] => [name, why])),
 );
@@ -390,7 +390,7 @@ const SET_READERS: Readers<ElementFields & RelationshipFields> = {
 
 /** What is said of a field of `set` that no object can change in place. */
 function fixedInPlace(key: string): string | null {
-  if (key === "parent") return "does not change here. Remove the element and add it again, which drops what people set on it, or ask the person to move it in dp.";
+  if (key === "parent") return "does not change here. Remove the element and add it again, which drops what people set on it, or ask the person to move it in dP.";
   if (key === "from" || key === "to") return "does not change: remove the relationship and add a new one.";
   return peopleOnly(key);
 }

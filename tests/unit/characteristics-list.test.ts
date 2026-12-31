@@ -41,7 +41,7 @@ const renamed = (defs: CharacteristicDef[], renames: Record<string, string>) => 
 describe("what an entry keeps", () => {
   const rich = def("Speed", { category: "quality", measure: "p95 under 200 ms", xOwner: "ops" } as Partial<CharacteristicDef>);
 
-  it("keeps category, measure and keys dp does not know through an edit that does not send them, and through a rename", async () => {
+  it("keeps category, measure and keys dP does not know through an edit that does not send them, and through a rename", async () => {
     const { dir, c } = await project([rich, def("Cost")]);
     await ok(c.put("/api/characteristics", [{ name: "Speed", description: "how fast" }, { name: "Cost" }]));
     expect(readSidecar(dir).characteristics).toEqual([{ ...rich, description: "how fast" }, def("Cost")]);

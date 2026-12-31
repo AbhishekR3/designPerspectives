@@ -199,7 +199,7 @@ describe("sticky notes", () => {
     for (const words of ["Combination", "Inside", "In the flow"]) expect(text).not.toContain(words);
   });
 
-  it("not stored as dp writes them are left out whole", () => {
+  it("not stored as dP writes them are left out whole", () => {
     const p = byHand(noted(), (ws) => {
       const v = ws.views.containerViews.find((x: { key: string }) => x.key === "containers-shop");
       v.properties[STICKIES_KEY] = JSON.stringify(JSON.parse(v.properties[STICKIES_KEY]), null, 2);
@@ -254,7 +254,7 @@ describe("a property", () => {
     expect(buildIndex(seen(p).workspace).el("customer").properties).toEqual({ "dp.notes": "Ask the vault team", team: "vault", "dp.tag.Access": "Open" });
   });
 
-  it("or a field that dp does not know stays, unless it holds the ID of something hidden", () => {
+  it("or a field that dP does not know stays, unless it holds the ID of something hidden", () => {
     const p = byHand(shop(), (ws) => {
       Object.assign(ws.model.people[0], { likes: ["page"], knows: { best: ["vault"] }, group: "Staff", byId: { "payments--keys": 1 } });
       ws.model.people[0].properties = { "dp.later": `{"to": "keys"}`, "dp.other": `{"to": "page"}`, "dp.plain": "vault" };
@@ -267,7 +267,7 @@ describe("a property", () => {
   });
 });
 
-describe("what dp shows nobody", () => {
+describe("what dP shows nobody", () => {
   it("is left out whole: other views, deployment nodes, settings of views, unknown parts", () => {
     const p = byHand(shop(), (ws, sc) => {
       ws.model.deploymentNodes = [{ id: "n1", name: "Server room", containerInstances: [{ containerId: "vault" }] }];
@@ -375,7 +375,7 @@ describe("an acknowledgement", () => {
     expect(text).not.toContain("a closed path");
   });
 
-  it("typed onto another object, or not stored as dp writes it, is not shown", () => {
+  it("typed onto another object, or not stored as dP writes it, is not shown", () => {
     const q = byHand(acknowledged(), (ws) => {
       const customer = ws.model.people[0];
       customer.properties = { [ACKS_KEY]: JSON.stringify([{ finding: findingId("descriptions", el("vault"), []), reason: "misplaced", date: "2026-12-26" }]) };

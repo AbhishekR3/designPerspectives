@@ -159,7 +159,7 @@ export class BroughtSettings extends Error {
       ...(what.also ?? []).map((s) => (s === COMMITS_ON_APPLY ? "commits when a draft is applied" : "an address proposed for the remote")),
     ];
     const list = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts.join("");
-    super(`The folder "${folder}" brings its own settings for dp in .dp/: ${list}. They would count as if someone had accepted them here, so look at them first.`);
+    super(`The folder "${folder}" brings its own settings for dP in .dp/: ${list}. They would count as if someone had accepted them here, so look at them first.`);
   }
 }
 
@@ -273,7 +273,7 @@ function addProblem(dir: string, p: string): string | null {
     try {
       entries = fs.readdirSync(to, { withFileTypes: true });
     } catch {
-      return `holds "${at}", which dp cannot read`;
+      return `holds "${at}", which dP cannot read`;
     }
     for (const e of entries) {
       const out = e.isDirectory() || e.isSymbolicLink() ? leadsOut(`${at}/${e.name}`) : null;
@@ -284,9 +284,9 @@ function addProblem(dir: string, p: string): string | null {
   for (const f of DP_FOLDERS) {
     const out = leadsOut(f);
     if (out) return out;
-    if (kindAt(path.join(root, f)) === "other") return `holds "${f}" as a file, where dp needs a folder`;
+    if (kindAt(path.join(root, f)) === "other") return `holds "${f}" as a file, where dP needs a folder`;
   }
-  return kindAt(path.join(root, ARCH_DIR, WORKSPACE_FILE)) === "dir" ? `holds "${ARCH_DIR}/${WORKSPACE_FILE}" as a folder, where dp needs a file` : null;
+  return kindAt(path.join(root, ARCH_DIR, WORKSPACE_FILE)) === "dir" ? `holds "${ARCH_DIR}/${WORKSPACE_FILE}" as a folder, where dP needs a file` : null;
 }
 
 /** Why the hub-wide reference notes are off for this hub (a project or the catalog is in the folder "reference"), or null. */
@@ -347,7 +347,7 @@ export function checkHub(dir: string, raw: unknown, file = path.join(dir, HUB_FI
     if (p.onlyPeopleIAdd !== undefined && typeof p.onlyPeopleIAdd !== "boolean") throw new HubError(`Project "${p.id}" in ${file}: "onlyPeopleIAdd" must be true or false.`);
     // What a removal may delete depends on it: a value that is not true or false is refused, never read as either.
     if (p.madeByDp !== undefined && typeof p.madeByDp !== "boolean") throw new HubError(`Project "${p.id}" in ${file}: "madeByDp" must be true or false.`);
-    if (p.gitByDp !== undefined && !isMadeId(p.gitByDp)) throw new HubError(`Project "${p.id}" in ${file}: "gitByDp" must be the 32 characters that dp wrote there.`);
+    if (p.gitByDp !== undefined && !isMadeId(p.gitByDp)) throw new HubError(`Project "${p.id}" in ${file}: "gitByDp" must be the 32 characters that dP wrote there.`);
     // Whether the folder can be used is another question, asked when the project is opened (core/codeFolder.ts).
     if (p.codeRoot !== undefined && (typeof p.codeRoot !== "string" || !p.codeRoot.trim())) throw new HubError(`Project "${p.id}" in ${file}: "codeRoot" must be the path of a folder.`);
     ids.add(p.id);
@@ -1081,7 +1081,7 @@ const CHANGED_MEANWHILE = "something changed here while the project was being re
 
 /** Refuse (409) while dp runs git in a repository that holds one of these folders. `not`: what was not done then. */
 function noGitIn(folders: readonly (string | null)[], not: string): void {
-  if (folders.some((dir) => dir !== null && gitRunsIn(repositoryOf(dir)))) throw new HttpError(409, `dp is running git in this repository at the moment. ${not} Try again when that has ended.`);
+  if (folders.some((dir) => dir !== null && gitRunsIn(repositoryOf(dir)))) throw new HttpError(409, `dP is running git in this repository at the moment. ${not} Try again when that has ended.`);
 }
 
 const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
@@ -1412,7 +1412,7 @@ function codeListedIn(dir: string, real: string): ListedCode | null {
   try {
     raw = JSON.parse(fs.readFileSync(file, "utf-8"));
   } catch (e) {
-    return { code: { kind: "own" }, note: `dp cannot read ${file}, so it does not know whether that names another code folder for this project: ${(e as Error).message}` };
+    return { code: { kind: "own" }, note: `dP cannot read ${file}, so it does not know whether that names another code folder for this project: ${(e as Error).message}` };
   }
   const ci = caseInsensitiveDisk(dir);
   const mine =

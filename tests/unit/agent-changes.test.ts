@@ -139,7 +139,7 @@ describe("what an agent changed", () => {
       ],
     });
     expect(() => p.look({ run: 2 })).toThrow(/is damaged or not whole/);
-    expect(() => p.look({ run: 7 })).toThrow("These changes of the agent are not kept on this computer, or not any more: dp keeps the last 5 runs of a draft, for 30 days (.dp/trash/drafts).");
+    expect(() => p.look({ run: 7 })).toThrow("These changes of the agent are not kept on this computer, or not any more: dP keeps the last 5 runs of a draft, for 30 days (.dp/trash/drafts).");
   });
 
   it("in a draft that the agent made, all of it since main", () => {
@@ -665,7 +665,7 @@ describe("the routes", () => {
     await send(agent(), id, [change("web", { description: "Nicer" })]);
     const version = await versionIn(person, id);
     const at = `/api/drafts/${id}`;
-    const RUN = '"run" must be the number that dp gave a run of the agent\'s changes.';
+    const RUN = '"run" must be the number that dP gave a run of the agent\'s changes.';
     for (const q of ["run=0", "run=x", "run=1.5", "run=-1", "run="]) expect(refusal(await person.get(`${at}/agent-changes?${q}`))).toEqual([422, RUN]);
     expect((await person.get(`${at}/agent-changes?run=9`)).status).toBe(404);
     expect((await person.get(`${at}/agent-changes?take=`)).status).toBe(422);

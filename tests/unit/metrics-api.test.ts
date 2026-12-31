@@ -199,14 +199,14 @@ describe("GET /api/metrics/scan", () => {
     expect(r.containers).toEqual([]);
   });
 
-  it("gives a sentence and no figures for a scan file made to stall dp", async () => {
+  it("gives a sentence and no figures for a scan file made to stall dP", async () => {
     const { c, importFile } = await scanned();
     const evidence = JSON.parse(fs.readFileSync(importFile("evidence.json"), "utf-8"));
     const like = evidence.facts.find((f: { kind: string }) => f.kind === "source-file");
     for (let i = 0; i < 1_000; i++) evidence.facts.push({ ...like, id: `source-file:${i}`, path: `${i}/${"a/".repeat(2_000)}x.ts` });
     fs.writeFileSync(importFile("evidence.json"), JSON.stringify(evidence));
     const r = await scanOf(c);
-    expect(r.problem).toContain("more folders than dp works through");
+    expect(r.problem).toContain("more folders than dP works through");
     noFigures(r);
   });
 

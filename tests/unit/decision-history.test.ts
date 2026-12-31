@@ -125,7 +125,7 @@ describe("the commits of a decision", () => {
     expect(answer).not.toMatch(/zz|203\d-|k-0123456789|Scalability|0009|deferred/);
   });
 
-  it("a change that dp has no name for is a commit with no field: a section and a line of the front matter of the person's own", async () => {
+  it("a change that dP has no name for is a commit with no field: a section and a line of the front matter of the person's own", async () => {
     const { store, history } = place();
     store({});
     store({ extra: [{ heading: "Costs", body: "Little" }] });
@@ -456,7 +456,7 @@ describe("when there is no answer", () => {
   });
 });
 
-it("looking changes nothing on the disk: not the project, not dp's own files, not the repository", async () => {
+it("looking changes nothing on the disk: not the project, not dP's own files, not the repository", async () => {
   const { top, dir, store, history, c } = place();
   const first = store({});
   store({ status: "accepted" });

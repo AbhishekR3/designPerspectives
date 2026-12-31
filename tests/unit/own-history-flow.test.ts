@@ -49,7 +49,7 @@ const listed = (dir: string) => readHubFile(dir).projects.map((p) => p.id);
 const STATE = expect.stringMatching(/^[0-9a-f]{64}$/);
 
 describe("a hub project with its own history", () => {
-  it("has a History with no commit, then holds the commits made from dp and by dp commit", async () => {
+  it("has a History with no commit, then holds the commits made from dP and by dp commit", async () => {
     const { dir, c } = serve();
     const folder = await mine(c, dir, false);
     const before = await history(c);
@@ -96,7 +96,7 @@ describe("a hub project with its own history", () => {
     expect(listed(dir)).toEqual(["shop"]);
   });
 
-  it("goes whole with a folder that dp made, after the same question", async () => {
+  it("goes whole with a folder that dP made, after the same question", async () => {
     const { dir, c } = serve();
     const folder = await mine(c, dir, false);
     await commitFromDp(c, "Payments", "one");

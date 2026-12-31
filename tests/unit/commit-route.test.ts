@@ -144,9 +144,9 @@ describe("accepting the programs of a repository", () => {
     const [c, away] = [local(dir), client(dir, { localAdmin: true }).from("192.168.1.5")];
     await ok(accept(c));
     expect((await stateOf(c)).refused).toBeNull();
-    expect((await stateOf(away)).refused).toMatchObject({ code: "programs", reason: expect.stringContaining("only for commits and pushes made on the computer that runs dp") });
+    expect((await stateOf(away)).refused).toMatchObject({ code: "programs", reason: expect.stringContaining("only for commits and pushes made on the computer that runs dP") });
     const r = await commit(away);
-    expect([r.status, r.json()]).toEqual([409, { code: "programs", detail: expect.stringContaining("only for commits and pushes made on the computer that runs dp") }]);
+    expect([r.status, r.json()]).toEqual([409, { code: "programs", detail: expect.stringContaining("only for commits and pushes made on the computer that runs dP") }]);
     expect(await ok(accept(c, true))).toMatchObject({ elsewhere: true });
     await ok(commit(away));
   });
@@ -290,7 +290,7 @@ describe("committing when a draft is applied", () => {
     expect(again.commit).toEqual({
       ok: false,
       code: "nothing",
-      reason: "What the apply wrote is in files that dp leaves to git: git keeps them in another form (Git LFS or a filter), or was told to leave them as they are. Commit them with git.",
+      reason: "What the apply wrote is in files that dP leaves to git: git keeps them in another form (Git LFS or a filter), or was told to leave them as they are. Commit them with git.",
     });
 
     const plain = shopRepo();
@@ -360,7 +360,7 @@ describe("committing when a draft is applied", () => {
     expect(on).not.toHaveProperty("onApplyIgnored");
   });
 
-  it("a draft that writes code: the preview says that a hook or a filter may start it, and it is not applied while dp runs git there", async () => {
+  it("a draft that writes code: the preview says that a hook or a filter may start it, and it is not applied while dP runs git there", async () => {
     const dir = shopRepo();
     const c = local(dir);
     const id = await withDraft(c);
@@ -389,7 +389,7 @@ describe("committing when a draft is applied", () => {
       const r = await c.post(`/api/drafts/${id}/apply`, {});
       expect([r.status, r.json().detail]).toEqual([
         409,
-        "dp is running git in this repository at the moment, and this draft writes code files that a hook may be using. Nothing was applied. Try again when that has ended.",
+        "dP is running git in this repository at the moment, and this draft writes code files that a hook may be using. Nothing was applied. Try again when that has ended.",
       ]);
       expect(fs.existsSync(path.join(dir, "src/run.ts"))).toBe(false);
       expect((await ok(c.get("/api/state"))).drafts.map((d: { id: string }) => d.id)).toContain(id);
@@ -407,7 +407,7 @@ describe("committing when a draft is applied", () => {
         const r = await c.post(`/api/${way}`);
         expect([r.status, r.json().detail]).toEqual([
           409,
-          `dp is running git in this repository at the moment, and this ${way} writes code files that a hook may be using. Nothing was changed. Try again when that has ended.`,
+          `dP is running git in this repository at the moment, and this ${way} writes code files that a hook may be using. Nothing was changed. Try again when that has ended.`,
         ]);
         expect(fs.existsSync(path.join(dir, "src/run.ts"))).toBe(way === "undo");
       } finally {

@@ -44,9 +44,9 @@ describe("helpBlocks", () => {
   });
 
   it("reads a command's help: paragraphs, and an option with what it does over several lines, as literal text", () => {
-    const text = "Usage: dp x [options]\n\nWrites a\nfile.\n\nOptions:\n  --out <f>   The *folder*\n              to write.\n  -h, --help  display help\n  name";
+    const text = "Usage: dP x [options]\n\nWrites a\nfile.\n\nOptions:\n  --out <f>   The *folder*\n              to write.\n  -h, --help  display help\n  name";
     expect(helpBlocks("cli", text)).toEqual([
-      { type: "text", text: "Usage: dp x [options]" },
+      { type: "text", text: "Usage: dP x [options]" },
       { type: "text", text: "Writes a file." },
       { type: "text", text: "Options:" },
       {
@@ -81,7 +81,7 @@ describe("helpExcerpt", () => {
     expect(helpExcerpt(DOC, "abcdefghijklmnop", any, 10)).toBe("abcdefghi…");
   });
 
-  it("shows no raw Markdown for any section of dp's docs", () => {
+  it("shows no raw Markdown for any section of dP's docs", () => {
     const raw = loadCorpus()
       .filter((s) => s.file !== "ui")
       .map((s) => `${s.id}: ${helpExcerpt(s.file, s.text, none)}`)

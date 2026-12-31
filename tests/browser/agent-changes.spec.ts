@@ -516,7 +516,7 @@ test("another box that is refused keeps its own reason, also when the part that 
   await showDraft(page, id);
   await node(page, SERVICE).click();
   agent(server, id, [{ op: "remove", id: SERVICE }]);
-  const busy = "Another dp is saving this project at the moment, so this was not saved. Try again.";
+  const busy = "Another dP is saving this project at the moment, so this was not saved. Try again.";
   await page.route("**/api/diagrams/**", (r) => (r.request().method() === "GET" ? r.fallback() : r.fulfill({ status: 422, json: { detail: busy } })));
   const box = (await node(page, "session-cache").boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + 12);
@@ -619,12 +619,12 @@ test("a text that was typed into a part which the agent removed can be copied fr
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(typed);
 });
 
-test("a text that dp could not save, because another dp was saving, can be copied from the message", async ({ page, server }) => {
+test("a text that dP could not save, because another dP was saving, can be copied from the message", async ({ page, server }) => {
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   const id = await newDraft(server);
   await showDraft(page, id);
   await node(page, SERVICE).click();
-  const busy = "Another dp is saving this project at the moment, so this was not saved. Try again.";
+  const busy = "Another dP is saving this project at the moment, so this was not saved. Try again.";
   await page.route("**/api/elements/**", (r) => (r.request().method() === "PATCH" ? r.fulfill({ status: 422, json: { detail: busy } }) : r.fallback()));
   const field = page.getByTestId("field-description");
   const was = await field.inputValue();

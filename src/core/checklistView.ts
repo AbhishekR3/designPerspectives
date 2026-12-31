@@ -217,7 +217,7 @@ export function checklistLines({ items: all, reviews, summary, unreadable = [] }
     for (const i of list) {
       const kind = i.kind === "task" ? "" : `${CHECKLIST_KIND_LABEL[i.kind]}: `;
       out.push(`  ${i.status.padEnd(INDENT.length - 2)}${kind}${i.text}`);
-      if (i.check) out.push(`${INDENT}dp: ${i.check.detail}`);
+      if (i.check) out.push(`${INDENT}dP: ${i.check.detail}`);
       if (i.answer) out.push(`${INDENT}Answer${i.answeredBy ? ` (${i.answeredBy})` : ""}: ${i.answer}`);
     }
     out.push("");

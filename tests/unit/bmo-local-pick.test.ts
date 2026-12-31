@@ -175,7 +175,7 @@ describe("a pick is refused", () => {
     expect((await ok(architect.post("/api/bmo/preview", body))).localFile).toMatchObject({ name: "on-call.md" });
   });
 
-  it("for a path not attached to the scope, and for a file that is not plain UTF-8 text of at most 256 KB, hidden or a name dp never sends (422)", async () => {
+  it("for a path not attached to the scope, and for a file that is not plain UTF-8 text of at most 256 KB, hidden or a name dP never sends (422)", async () => {
     const s = await setup();
     const pick = (p: string) => s.here.post("/api/bmo/preview", EXPLAIN({ localFile: p }));
     await refused(pick(path.join(s.files, "never-attached.md")), 422, PICK_NOT_ATTACHED);

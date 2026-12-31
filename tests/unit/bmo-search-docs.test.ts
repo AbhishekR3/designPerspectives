@@ -43,7 +43,7 @@ describe("one found part and one section", () => {
     expect(rows(pv)).toEqual([[`${DOC}:1-63`, true]]);
     expect(blocks(pv.user)).not.toHaveProperty("code");
     expect(pv.user.split(FOUND)).toHaveLength(2);
-    expect(searchText(pv.search!)).toBe("dp searched the code for the words of the request and added 1 part of a file.");
+    expect(searchText(pv.search!)).toBe("dP searched the code for the words of the request and added 1 part of a file.");
   });
 
   it("a part that holds a whole section is sent alone: the section is not sent beside it", async () => {

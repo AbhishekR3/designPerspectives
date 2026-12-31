@@ -92,7 +92,7 @@ describe("the message of random hostile input", () => {
     }
   });
 
-  it("in real commits, git reads exactly dp's trailers and nothing a person typed", async () => {
+  it("in real commits, git reads exactly dP's trailers and nothing a person typed", async () => {
     const next = random(17);
     const dir = shopRepo();
     for (let i = 0; i < 12; i++) {
@@ -115,7 +115,7 @@ describe("the message of random hostile input", () => {
     }
   });
 
-  it("with sign-in off a commit by hand has no trailers, and git takes none of dp's own lines for some", async () => {
+  it("with sign-in off a commit by hand has no trailers, and git takes none of dP's own lines for some", async () => {
     const dir = shopRepo();
     const model = "architecture/workspace.json";
     const good = git(dir, "show", `HEAD:${model}`);
@@ -123,13 +123,13 @@ describe("the message of random hostile input", () => {
       ["no change of the model", () => put(dir, "architecture/note.txt", "x\n"), "Changes: 0 added, 0 changed, 0 removed\n(nothing in the model itself)\nAlso: 1 other file"],
       ["a change of the model", () => new Project(dir).edit((ws) => createElement(ws, { kind: "softwareSystem", name: "Draft: x" })), "Changes: 1 added, 0 changed, 0 removed\n+ system Draft: x"],
       [
-        "a model before that dp cannot read",
+        "a model before that dP cannot read",
         () => {
           put(dir, model, "{ half");
           git(dir, "commit", "-qam", "broken");
           put(dir, model, good);
         },
-        "Changes: not known\n(dp could not read the model in the commit before)",
+        "Changes: not known\n(dP could not read the model in the commit before)",
       ],
     ];
     for (const [what, change, rest] of cases) {

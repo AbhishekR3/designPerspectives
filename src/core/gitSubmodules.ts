@@ -26,7 +26,7 @@ function namesIn(top: string, from: readonly string[], input?: string): string[]
 
 /** Every name git may look for: it reads the file in the work tree, else the one in the index, else the one in the last commit. */
 function submoduleNames(place: GitPlace): Set<string> | Refused {
-  const unread = refuse("outside", "dp cannot read this repository's .gitmodules, so it cannot keep git from starting the programs of a submodule. Commit with git.");
+  const unread = refuse("outside", "dP cannot read this repository's .gitmodules, so it cannot keep git from starting the programs of a submodule. Commit with git.");
   const found: string[] = [];
   const file = path.join(place.top, FILE);
   try {
@@ -61,10 +61,10 @@ export function outOfSubmodules(place: GitPlace): string[] | Refused {
   if ([...names].some((n) => /[=\n\uFFFD]/.test(n))) {
     return refuse(
       "outside",
-      "A submodule of this repository has a name that dp cannot hand to git (with = or a line break in it), so dp cannot keep git from starting that submodule's programs. Commit with git.",
+      "A submodule of this repository has a name that dP cannot hand to git (with = or a line break in it), so dP cannot keep git from starting that submodule's programs. Commit with git.",
     );
   }
   const settings = [...names].map((n) => `submodule.${n}.ignore=all`);
-  if (settings.join("").length > NAMES_CHARS_MAX) return refuse("too-large", "This repository has too many submodules for a commit from dp. Commit with git.");
+  if (settings.join("").length > NAMES_CHARS_MAX) return refuse("too-large", "This repository has too many submodules for a commit from dP. Commit with git.");
   return settings;
 }

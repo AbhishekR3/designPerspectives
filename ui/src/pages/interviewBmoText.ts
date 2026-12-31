@@ -32,7 +32,7 @@ import { choiceOf, fieldValue, isLeft, keyCodeText, sameText, withField, withPen
 export const FILLED_TEXT = "Filled in. Not saved yet.";
 /** The two ways to say that dp stands behind none of it. */
 export const POINTS_TITLE = "What BMO points to";
-export const NOT_CHECKED = "dp did not check what is written there.";
+export const NOT_CHECKED = "dP did not check what is written there.";
 export const ALSO_HOW = "To link them, open Details of the element after you apply the draft.";
 export const SHOWN_TO_ALL = "Everyone who can open this project sees them.";
 /** How many files are in view; the others are folded below them. */
@@ -184,7 +184,7 @@ export const bmoPill = (c: Pick<InterviewCard, "basis" | "id">): string | null =
 export const proposedBy = (c: Pick<InterviewCard, "basis" | "id">): keyof typeof PROPOSED => (isCheckCard(c.id) ? "before" : isBmoCard(c) ? "bmo" : "dp");
 /** `read`: above the text where nothing can be changed; `line`: beside it, once the field says something else; `name`: of the button that brings it back. */
 export const PROPOSED = {
-  dp: { read: "dp would write this:", line: "dp proposes", button: "Use it", name: "Use it: what dp proposes for" },
+  dp: { read: "dP would write this:", line: "dP proposes", button: "Use it", name: "Use it: what dP proposes for" },
   bmo: { read: "BMO suggests this:", line: "BMO suggests", button: "Use this", name: "Use this: what BMO suggests for" },
   before: { read: "Written before:", line: "Written before:", button: "Use it", name: "Use it: what was written before for" },
 } as const;
@@ -200,9 +200,9 @@ export function pageMark(section: Pick<InterviewSection, "cards">, page: Intervi
 /** "Approve all of these" takes dp's texts alone. True where one of the questions it takes has something of BMO's, so that the button says so. */
 export const takesDpsTexts = (approve: Readonly<Record<string, string>> | undefined, hints: ReadonlyMap<string, CardHints>): boolean =>
   Object.keys(approve ?? {}).some((id) => (hints.get(id)?.list.length ?? 0) > 0);
-export const TAKES_DPS = "This takes dp's texts. To use one of BMO's, open its question.";
+export const TAKES_DPS = "This takes dP's texts. To use one of BMO's, open its question.";
 /** The same on a page of rows, where every question is open. */
-export const TAKES_DPS_ROWS = "This takes dp's texts. To use one of BMO's, press its button first.";
+export const TAKES_DPS_ROWS = "This takes dP's texts. To use one of BMO's, press its button first.";
 
 /** dp asks which lines it did not see: between the parts, and inside a container. */
 export const asksForLines = (id: string): boolean => id === "c2:ask:calls" || /^c3:ask:.+:wiring$/s.test(id);

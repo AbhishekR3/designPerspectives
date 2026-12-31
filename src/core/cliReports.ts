@@ -124,7 +124,7 @@ function quietedLines(main: Project, { presets }: CheckOptions): string[] {
   const changed = RULE_IDS.filter((r) => own.overrides[r]).map((r) => ({ title: ruleDef(r).title, usual: ruleDef(r).severity, ...ruleState(own, r) }));
   const off = [...DEFAULT_PRESETS.filter((p) => !own.presets.includes(p)).map((p) => presetDef(p).title), ...changed.filter((r) => r.why === "switched-off").map((r) => r.title)];
   const lower = changed.filter((r) => r.on && SERIOUS.indexOf(r.severity) > SERIOUS.indexOf(r.usual)).map((r) => r.title);
-  return [...(off.length ? [`Switched off in this project: ${quoted(off)}.`] : []), ...(lower.length ? [`Less serious in this project than dp's own setting: ${quoted(lower)}.`] : [])];
+  return [...(off.length ? [`Switched off in this project: ${quoted(off)}.`] : []), ...(lower.length ? [`Less serious in this project than dP's own setting: ${quoted(lower)}.`] : [])];
 }
 
 /** From the most serious to the least. */
@@ -268,7 +268,7 @@ const notCheckedLines = (run: ComputedFindings): string[] =>
 
 /** One info line per acknowledgement that stands for no finding: it is gone, or it is about something else. */
 const staleLines = (ws: Workspace, idx: Index | null, run: ComputedFindings): string[] =>
-  idx ? run.stale.map((s) => `The acknowledgement of "${ruleTitle(s.rule)}" on ${targetText(ws, idx, s.target)} is stale: it stands for no finding dp has now. Clear it on the Findings page.`) : [];
+  idx ? run.stale.map((s) => `The acknowledgement of "${ruleTitle(s.rule)}" on ${targetText(ws, idx, s.target)} is stale: it stands for no finding dP has now. Clear it on the Findings page.`) : [];
 
 /** An info line when the project has accepted roles and none of them may attach files. */
 function attachRoleInfos(main: Project): string[] {
@@ -421,7 +421,7 @@ function consumerLines({ consumersToTell: rows = [], consumersCut }: WhoToTell, 
   return [
     "### Consumers to tell",
     "",
-    ...(rows.length ? ["| Producer | What changed | Why | Consumers (relationship) | dp cannot tell |", "|---|---|---|---|---|"] : []),
+    ...(rows.length ? ["| Producer | What changed | Why | Consumers (relationship) | dP cannot tell |", "|---|---|---|---|---|"] : []),
     ...rows.map(
       (r) =>
         `| ${cell(r.producer)} | ${cell(r.what)} | ${cell(r.why, Infinity)} | ${cell(who(r), Infinity)} | ${r.cannotTell ? plural(r.cannotTell, "more relationship", "more relationships") : ""} |`,

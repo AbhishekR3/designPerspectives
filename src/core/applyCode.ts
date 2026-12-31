@@ -156,7 +156,7 @@ export class AppliedCode {
 
   /** Put back what the files held before the apply. `read`: the copy of file number `i`; null when there is no copy at all, and then every file is left. `plan`: the draft's planned edits by then. */
   putBack(read: ((i: number) => Buffer | null) | null, plan: CodePlan | null, journal: FileJournal): CodeOutcome {
-    if (!read) return { restored: [], left: this.files.map((f) => ({ path: f.rel, reason: "dp has no copy of what it held before." })) };
+    if (!read) return { restored: [], left: this.files.map((f) => ({ path: f.rel, reason: "dP has no copy of what it held before." })) };
     for (const f of this.files) {
       if (f.after === null || this.planned(f, plan)) continue;
       this.named(f.rel, "undo", () => {
@@ -204,7 +204,7 @@ export class AppliedCode {
       return held === null ? `It was removed after ${since}.` : from === null ? `A file with that name was made after ${since}.` : `It was changed after ${since}.`;
     }
     const data = to === null ? null : content();
-    if (to !== null && !data) return way === "undo" ? "dp has no copy of what it held before." : "The draft does not hold the planned text any more.";
+    if (to !== null && !data) return way === "undo" ? "dP has no copy of what it held before." : "The draft does not hold the planned text any more.";
     journal.keep(f.target);
     if (!data) {
       fs.rmSync(f.target, { force: true });

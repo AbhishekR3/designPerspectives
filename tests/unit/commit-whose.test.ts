@@ -60,10 +60,10 @@ function twoFiles(dir: string): Buffer {
 }
 const indexOf = (dir: string): Buffer => fs.readFileSync(path.join(dir, ".git/index"));
 const short = (dir: string): string => head(dir).slice(0, 7);
-const cannotTell = (dir: string): string => `A new commit is there (${short(dir)} on main), and dp cannot tell whether it is the one it asked for. Look at it with git before you commit again.`;
+const cannotTell = (dir: string): string => `A new commit is there (${short(dir)} on main), and dP cannot tell whether it is the one it asked for. Look at it with git before you commit again.`;
 
-describe("somebody else commits one of the files while dp's commit runs, and git refuses dp's", () => {
-  it("is not dp's commit: git's log of where HEAD was has not dp's words for it", async () => {
+describe("somebody else commits one of the files while dP's commit runs, and git refuses dP's", () => {
+  it("is not dP's commit: git's log of where HEAD was has not dP's words for it", async () => {
     const dir = shopRepo();
     hook(dir, "pre-commit", THEIRS);
     accept(dir);
@@ -75,7 +75,7 @@ describe("somebody else commits one of the files while dp's commit runs, and git
     expect(commitState(askFor(dir)).files?.list).toEqual([{ path: "other.txt", change: "added" }]);
   });
 
-  it("without such a log dp says that it cannot tell, and puts the index back", async () => {
+  it("without such a log dP says that it cannot tell, and puts the index back", async () => {
     const dir = shopRepo();
     hook(dir, "pre-commit", THEIRS);
     accept(dir);
@@ -86,7 +86,7 @@ describe("somebody else commits one of the files while dp's commit runs, and git
     expect(indexOf(dir).equals(index)).toBe(true);
   });
 
-  it("without a log, one that holds nothing dp asked for is somebody else's all the same", async () => {
+  it("without a log, one that holds nothing dP asked for is somebody else's all the same", async () => {
     const dir = shopRepo();
     hook(dir, "pre-commit", THEIRS.replace("architecture/note.txt", "README.md"));
     accept(dir);
@@ -112,11 +112,11 @@ describe("somebody else commits one of the files while dp's commit runs, and git
   });
 });
 
-describe("somebody else's commit lands between dp's last look and git's start", () => {
+describe("somebody else's commit lands between dP's last look and git's start", () => {
   it.each([
     ["with a log", false],
     ["without one, by the message", true],
-  ])("dp names its own, which stands on top of that one: %s", async (_what, noLog) => {
+  ])("dP names its own, which stands on top of that one: %s", async (_what, noLog) => {
     const dir = shopRepo();
     if (noLog) withoutLog(dir);
     twoFiles(dir);
@@ -131,7 +131,7 @@ describe("somebody else's commit lands between dp's last look and git's start", 
 });
 
 describe("git failed after the commit", () => {
-  it("without a log dp's is known by its message, and not at all once a hook wrote another", async () => {
+  it("without a log dP's is known by its message, and not at all once a hook wrote another", async () => {
     for (const rewritten of [false, true]) {
       const dir = shopRepo();
       if (rewritten) hook(dir, "commit-msg", REWRITE);
@@ -147,7 +147,7 @@ describe("git failed after the commit", () => {
     }
   });
 
-  it("a hook that puts another commit in the place of dp's, and hides that from git's log: dp cannot tell", async () => {
+  it("a hook that puts another commit in the place of dP's, and hides that from git's log: dP cannot tell", async () => {
     const dir = shopRepo();
     hook(dir, "post-commit", `[ -e .git/once ] && exit 0\ntouch .git/once\nunset GIT_REFLOG_ACTION\ngit commit -q --amend -m mine\n${END_GIT}`);
     accept(dir);
@@ -155,7 +155,7 @@ describe("git failed after the commit", () => {
     expect(refused(await commit(dir))).toMatchObject({ code: "unclear", reason: cannotTell(dir) });
   });
 
-  it("a hook that amends dp's commit: the one on the branch is named", async () => {
+  it("a hook that amends dP's commit: the one on the branch is named", async () => {
     const dir = shopRepo();
     hook(dir, "post-commit", "[ -e .git/once ] && exit 0\ntouch .git/once\ngit commit -q --amend -m amended");
     accept(dir);
@@ -165,7 +165,7 @@ describe("git failed after the commit", () => {
 });
 
 describe("git does not answer any more after the commit", () => {
-  it("dp says that it could not see whether the commit was made, not that it failed", async () => {
+  it("dP says that it could not see whether the commit was made, not that it failed", async () => {
     const dir = shopRepo();
     twoFiles(dir);
     seam.silent = () => true;
@@ -174,7 +174,7 @@ describe("git does not answer any more after the commit", () => {
     expect(r).toEqual({
       ok: false,
       code: "unclear",
-      reason: "Git said that it made the commit and then did not answer dp any more, so dp cannot say which one it is. Look at it with git before you commit again.",
+      reason: "Git said that it made the commit and then did not answer dP any more, so dP cannot say which one it is. Look at it with git before you commit again.",
     });
     expect(head(dir)).not.toBe(at);
     expect(git(dir, "status", "--porcelain"), "the index that git wrote with its commit stays").toBe("");
@@ -188,7 +188,7 @@ describe("git does not answer any more after the commit", () => {
     seam.silent = () => true;
     expect(refused(await commit(dir))).toMatchObject({
       code: "unclear",
-      reason: "Git was asked for the commit and then did not answer dp any more, so dp could not see whether it was made. Look at it with git before you commit again.",
+      reason: "Git was asked for the commit and then did not answer dP any more, so dP could not see whether it was made. Look at it with git before you commit again.",
     });
     expect(indexOf(dir).equals(index)).toBe(true);
   });

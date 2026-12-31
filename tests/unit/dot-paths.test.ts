@@ -193,7 +193,7 @@ describe("the never-list", () => {
   it("no entry opens one of its names, in any letter case, at any depth; none can be added", () => {
     const rule = dotRule([".x/"]);
     for (const n of [...NAMES, "bash_history"]) {
-      expect([n, neverDot(n)]).toEqual([n, expect.stringMatching(/^dp never reads .+: .+\.$/)]);
+      expect([n, neverDot(n)]).toEqual([n, expect.stringMatching(/^dP never reads .+: .+\.$/)]);
       for (const p of [`.x/${n}`, `.x/${n}/a`, `.x/a/${n}`, `.github/${n}`, `.github/a/${n}/b`]) expect([p, rule.file(p), rule.folder(p)]).toEqual([p, false, false]);
       expect(entryProblem(`.x/${n}`)).toBe(neverDot(n));
       expect(entryProblem(`.x/${n}/`)).toBe(neverDot(n));
@@ -835,7 +835,7 @@ describe("a dot path is never written, planned or opened", () => {
     await refused(c.post("/api/elements/api-application/attachments", { add: [{ local: ".github/workflows/ci.yml" }] }), 422, /./);
     const abs = [path.join(dir, ".github/workflows/ci.yml"), path.join(dir, ".env.example"), path.join(dir, ".github/CODEOWNERS")];
     await ok(c.post("/api/elements/api-application/attachments", { add: abs.map((local) => ({ local })) }));
-    for (const p of abs) await refused(c.post("/api/open-local", { path: p }), 422, /^dp opens only these types of file here/);
+    for (const p of abs) await refused(c.post("/api/open-local", { path: p }), 422, /^dP opens only these types of file here/);
     expect(opener.calls).toEqual([]);
   });
 

@@ -36,7 +36,7 @@ function hubWithFixture(knownPasswords = true) {
 }
 const inProject = (c: Client, id: string): Client => new Client("", {}, c.app, { ...c.headers, "X-DP-Project": id });
 
-describe("the users file of dp 0.6.0", () => {
+describe("the users file of dP 0.6.0", () => {
   it("loads with the same names, roles and project roles", () => {
     const users = readUsers(FIXTURE)!;
     expect(users.map((u) => [u.name, u.role])).toEqual([

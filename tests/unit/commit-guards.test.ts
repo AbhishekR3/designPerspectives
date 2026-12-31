@@ -33,7 +33,7 @@ describe("recorded conflict solutions (rerere)", () => {
     return { text: fs.readFileSync(path.join(dir, "f"), "utf-8"), id, preimage: fs.readFileSync(path.join(dir, ".git/rr-cache", id, "preimage")) };
   }
 
-  it("git writes none after a commit from dp, also where .git/MERGE_RR names a file outside the project", async () => {
+  it("git writes none after a commit from dP, also where .git/MERGE_RR names a file outside the project", async () => {
     const { text, id, preimage } = conflict();
     const planted = (): { dir: string; outside: string } => {
       const [dir, outside] = [shopRepo(), put(tmpDir(), "mine.txt", text)];
@@ -69,7 +69,7 @@ describe("replaced objects (git replace)", () => {
   });
 });
 
-describe("a file that dp keeps out of git and that git has", () => {
+describe("a file that dP keeps out of git and that git has", () => {
   const PROMPT = "import/handoff/prompt.md";
   function tracked(): string {
     const dir = shopRepo();
@@ -85,7 +85,7 @@ describe("a file that dp keeps out of git and that git has", () => {
     put(dir, `architecture/${PROMPT}`, "secret\n");
     put(dir, "architecture/import/handoff/new.md", "x\n");
     expect(commitState(askFor(dir)).refused?.reason).toBe(
-      "Nothing in architecture/ is different from the last commit. 1 file may have changed and is left out. dp keeps it out of git, because it can hold excerpts of the code or text that somebody typed: import/handoff/prompt.md. Take it out of git with git rm --cached.",
+      "Nothing in architecture/ is different from the last commit. 1 file may have changed and is left out. dP keeps it out of git, because it can hold excerpts of the code or text that somebody typed: import/handoff/prompt.md. Take it out of git with git rm --cached.",
     );
     put(dir, "architecture/note.txt", "x\n");
     expect(commitState(askFor(dir))).toMatchObject({ files: { total: 1 }, unsure: 1, unsureFiles: [{ path: PROMPT, why: "kept-out" }] });
@@ -160,7 +160,7 @@ describe("a sparse checkout", () => {
     expect(refused(await commit(dir)).code).toBe("nothing");
   });
 
-  it.each(["--cone", "--no-cone"] as const)("%s: architecture/ itself is outside it: dp says that there is no model, and a new one there is committed over the old", async (form) => {
+  it.each(["--cone", "--no-cone"] as const)("%s: architecture/ itself is outside it: dP says that there is no model, and a new one there is committed over the old", async (form) => {
     const dir = sparse(form, true);
     expect(fs.existsSync(path.join(dir, "architecture"))).toBe(false);
     initProject(dir, { name: "Shop again" });

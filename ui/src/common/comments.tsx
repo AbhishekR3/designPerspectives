@@ -655,7 +655,7 @@ export function UnreadableFiles({ files, noun, testId }: { files: readonly Unrea
           </li>
         ))}
       </ul>
-      <p className="muted small">dp does not change these files. Fix or remove each one; it is read again on the next refresh.</p>
+      <p className="muted small">dP does not change these files. Fix or remove each one; it is read again on the next refresh.</p>
     </details>
   );
 }

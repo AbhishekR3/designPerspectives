@@ -38,14 +38,15 @@ async function shop(rules: RulesChange | null = null): Promise<string> {
   return dir;
 }
 
+// All five were taken again when dP's name got its capital (PRO-26); nothing else in the prompts changed.
 // The first four were taken again when lenses got the section "contracts" (Wave 13): the word in the list of what the audience sees is the only thing that changed.
 const BEFORE: [string, Record<string, unknown>, string][] = [
-  ["explain an element", { task: "explain", element: "a", lens: "architect" }, "8de9fef628b308e4e6696deaa7a74422b862aec1"],
-  ["explain a line", { task: "explain", relationship: "a--b", lens: "architect" }, "4e1596d229b721395ba8fbb441be94349ad41952"],
-  ["explain a diagram", { task: "explain", diagram: "containers-shop", lens: "architect" }, "f3d533eb5339c992bfd3dac3955e91ec1772fde5"],
+  ["explain an element", { task: "explain", element: "a", lens: "architect" }, "68de98ec92a54fe199354662f3b976c1eba663c5"],
+  ["explain a line", { task: "explain", relationship: "a--b", lens: "architect" }, "6f481a73e071e0e42e63db20253b297f4bdf4a7f"],
+  ["explain a diagram", { task: "explain", diagram: "containers-shop", lens: "architect" }, "985fdd65ab32ab6ff7e4129322c8dfe549f662ae"],
   // A question gets the project's roles too: this hash was taken again when a role could hold `commit` (Wave 17a) and `push` (Wave 17c), the only thing that changed.
-  ["ask", { task: "ask", text: "What does A do, and why?", refs: ["a", "a--b"] }, "85c8c65aedbce519fd2efddad0200b45528fc05b"],
-  ["challenge", { task: "challenge", diagram: "containers-shop" }, "d555cf47ede77cfe54e6c72ee600e37c98adca8e"],
+  ["ask", { task: "ask", text: "What does A do, and why?", refs: ["a", "a--b"] }, "98355a43bd9a4de9574276e0073e39d55f974a07"],
+  ["challenge", { task: "challenge", diagram: "containers-shop" }, "83d5b98b489560164a2ffd8880707922d3685186"],
 ];
 
 function shown(dir: string, body: Record<string, unknown>): BmoPreview {

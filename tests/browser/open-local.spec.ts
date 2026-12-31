@@ -23,7 +23,7 @@ async function referenceFile(server: Server): Promise<string> {
 }
 
 test.describe("a reference to a file on this computer", () => {
-  test.describe("where dp may open files", () => {
+  test.describe("where dP may open files", () => {
     test.use({ opener: "stub" });
     test("Open sends one call with the stored path", async ({ page, server }) => {
       const file = await referenceFile(server);

@@ -61,8 +61,8 @@ const APACHE: readonly string[] = ["Fluentd", "Salt Project"];
 
 /** Sentences that an owner asks for in so many words where the logo is shown. */
 const SAID: readonly (readonly [logo: string, sentence: string])[] = [
-  ["Kotlin", "Kotlin and the Kotlin logo are trademarks of the Kotlin Foundation. dp is not associated with the Kotlin Foundation."],
-  ["Python", '"Python" and the Python Logo are trademarks of the Python Software Foundation (PSF). dp is not affiliated with the PSF.'],
+  ["Kotlin", "Kotlin and the Kotlin logo are trademarks of the Kotlin Foundation. dP is not associated with the Kotlin Foundation."],
+  ["Python", '"Python" and the Python Logo are trademarks of the Python Software Foundation (PSF). dP is not affiliated with the PSF.'],
   ["Redis", "Redis is a registered trademark of Redis Ltd. Any rights therein are reserved to Redis Ltd."],
 ];
 
@@ -100,7 +100,7 @@ export function logoEntries(versions: Readonly<Record<string, string>>, rows: re
     if (!versions[name]) throw new Error(`package.json has no ${name}: say in scripts/logoLicences.ts where the logos come from.`);
     return versions[name]!;
   };
-  const drawn = (set: string, name: string) => `${from(set)} of the logos that dp shows are drawn as in this collection, version ${version(name)}.`;
+  const drawn = (set: string, name: string) => `${from(set)} of the logos that dP shows are drawn as in this collection, version ${version(name)}.`;
   const cc0 = "Its makers gave their drawings to everybody (CC0 1.0 Universal, https://creativecommons.org/publicdomain/zero/1.0/). The logos themselves still belong to their owners.";
   return [
     {
@@ -108,14 +108,14 @@ export function logoEntries(versions: Readonly<Record<string, string>>, rows: re
       licence: "Of their owners",
       source: `${REPOSITORY}/issues`,
       text: [
-        "All product names, logos and brands belong to their owners. dp shows them only to name the technologies a diagram uses. This does not mean that their owners support dp.",
-        `Is one of them yours, and you want it changed or taken out of dp? Open an issue at ${REPOSITORY}/issues and say which one.`,
+        "All product names, logos and brands belong to their owners. dP shows them only to name the technologies a diagram uses. This does not mean that their owners support dP.",
+        `Is one of them yours, and you want it changed or taken out of dP? Open an issue at ${REPOSITORY}/issues and say which one.`,
         "Each logo has the shape and the colours that its owner gave it, as the collections named below have it: some are in one colour there. One that is black is drawn in white on a dark ground, and one that is white in black on a light ground; one that could not be seen there in another way stands on a tile.",
         ...SAID.filter(has).map(([, sentence]) => sentence),
         `These logos come under a licence that asks to name its owner. They were made into smaller files, and otherwise are as they were:\n${OWN.filter(has)
           .map(([logo, by, licence, source]) => `- ${logo}: ${by.replace(/\.$/, "")}. CC ${licence.replace("/", " ").toUpperCase()}, ${CC}/${licence}/. From ${source}`)
           .join("\n")}`,
-        `These come under the Apache License 2.0, whose text comes with dp in the file demo/LICENSE-APACHE-2.0 and is at https://www.apache.org/licenses/LICENSE-2.0: ${[...foundation, ...APACHE.filter((n) => there.has(n))].join(", ")}. The names of the projects of the Apache Software Foundation and their logos are its trademarks.`,
+        `These come under the Apache License 2.0, whose text comes with dP in the file demo/LICENSE-APACHE-2.0 and is at https://www.apache.org/licenses/LICENSE-2.0: ${[...foundation, ...APACHE.filter((n) => there.has(n))].join(", ")}. The names of the projects of the Apache Software Foundation and their logos are its trademarks.`,
         `These come under the MIT licence:\n${lines(MIT)}`,
         MIT_TEXT,
         ...(BSD.some(has) ? [`And this one under the 3-Clause BSD licence:\n${lines(BSD)}`, BSD_TEXT] : []),

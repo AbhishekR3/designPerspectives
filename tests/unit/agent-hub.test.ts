@@ -97,7 +97,7 @@ it("a project that is removed with its files leaves no OK behind: not for a new 
   expect(t.junk()).toEqual([]);
 });
 
-it("a project that only leaves the list and comes back keeps its OK, and one that dp makes where its files were deleted by hand does not", async () => {
+it("a project that only leaves the list and comes back keeps its OK, and one that dP makes where its files were deleted by hand does not", async () => {
   const at = await atHub();
   await remove(at, "till", false);
   expect((await at.t.call("get_plan", { project: "till" })).text).toBe(texts.NO_SUCH_PROJECT);
@@ -115,7 +115,7 @@ it("a project that only leaves the list and comes back keeps its OK, and one tha
   expect(at.t.junk()).toEqual([]);
 });
 
-it("a demo hub that dp makes again where one was deleted by hand does not keep the OK for its projects", async () => {
+it("a demo hub that dP makes again where one was deleted by hand does not keep the OK for its projects", async () => {
   const hub = path.join(tmpDir(), "hub");
   const make = (): string => initHub(hub, { demo: true, copyDemo: copyDemoHub });
   make();

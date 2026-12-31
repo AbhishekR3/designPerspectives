@@ -82,7 +82,7 @@ describe("the checks", () => {
     expect(warnings.map((w) => w.pointer)).toEqual(["/objects/0/keyCode/1", "/objects/0/keyCode/2"]);
     // BMO can make up a name or a file, so nothing says that it was there once.
     expect(warnings.map((w) => w.message)).toEqual([
-      'Left out of the key code: api/start.ts: gone. dp did not find "gone" in the file.',
+      'Left out of the key code: api/start.ts: gone. dP did not find "gone" in the file.',
       "Left out of the key code: api/nothing.ts. There is no such file.",
     ]);
     expect(file.objects[0]!.keyCode).toEqual([START, { ...CHARGE, line: 1 }]);

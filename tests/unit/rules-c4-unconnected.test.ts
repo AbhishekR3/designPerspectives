@@ -52,7 +52,7 @@ const beside = ({ people = [], containers = [], systems = [], lines = [] }: Part
 
 // ------------------------------------------------------------------ the words
 
-describe("what dp says of a box with no line", () => {
+describe("what dP says of a box with no line", () => {
   it("one finding for the box, with what to do about it, as a warning that counts", () => {
     const { found, notChecked } = said(beside({ systems: [box("bank")] }));
     expect(found).toEqual([

@@ -34,8 +34,8 @@ The owner's answer (2026-12-22): "Benchmarks are performance, security, deployab
 
 | Group | The question it answers | Measures |
 | --- | --- | --- |
-| **Performance** | Does dp stay quick on a large system? | B5, with the memory of a scan and the response times of the API (median, 95th percentile) |
-| **Security** | Does dp keep secrets in and strangers out? | S1 to S4 |
+| **Performance** | Does dP stay quick on a large system? | B5, with the memory of a scan and the response times of the API (median, 95th percentile) |
+| **Security** | Does dP keep secrets in and strangers out? | S1 to S4 |
 | **Deployability** | How easily does a team install, run and upgrade it? | P1 to P5 |
 | **Fit for the life cycle** | Does it help at each stage of professional architecture work? | Understand an existing system: B1, B2, B3. Design and ask: B4, B6, B7. Build: L1. Review and maintain: L2 |
 
@@ -55,7 +55,7 @@ None of these needs an LLM. S1 to S4 and P1 to P5 need no reference model either
 | P4 | Upgrade: projects of every released version that open and save unchanged | The compatibility fixtures | computed | `tests/fixtures/compat/` |
 | P5 | In a pipeline: time of `dp check` and `dp diff` on a large model, from a fresh checkout | The sample CI jobs on generated models | computed (times vary by machine) | `demo/ci-examples/`, `tests/unit/largeModel.ts` |
 | L1 | Build: the share of a coding plan's items whose state (done, not done, check by hand) is right | A known draft and a commit that builds a known part of it; `dp plan --check` compared with what was built | computed | `src/core/codingPlan.ts` |
-| L2 | Review and maintain: the share of known changes that dp reports, and false alarms | Known changes to a pinned repository (a folder moved, a component's code deleted, new code no component covers, a pinned function renamed), then `dp check` and `dp diff` | computed | `src/core/cliReports.ts`, `src/core/keyCode.ts` |
+| L2 | Review and maintain: the share of known changes that dP reports, and false alarms | Known changes to a pinned repository (a folder moved, a component's code deleted, new code no component covers, a pinned function renamed), then `dp check` and `dp diff` | computed | `src/core/cliReports.ts`, `src/core/keyCode.ts` |
 
 How these could mislead: **S1** measures the forms somebody thought of, so the set needs forms the rules were not written for; **S2** and **S3** show that known attacks fail, not that there are no others; **P1** and **P3** depend on the machine and the network; **L2** depends on which changes are chosen, so the list is fixed before the run.
 
@@ -137,7 +137,7 @@ B1, B3 (counts) and B5 are **computed**: the same repo and commit give the same 
 
 Open: OQ-PRO-2 (topics 3 to 8 above, each with a recommendation). Topic 1 (what the numbers are for) follows from the answer below for the README and the release notes; confirm it at the start of the wave.
 
-- **OQ-PRO-1, the owner's answer (2026-12-22), word for word:** "Benchmarks are performance, security, deployability, and relevant metrics to a tool like this for professional development of system architecture during SDLC". Read as: four groups of measures of dp itself, the fourth being how well dp serves architecture work across the software development life cycle.
+- **OQ-PRO-1, the owner's answer (2026-12-22), word for word:** "Benchmarks are performance, security, deployability, and relevant metrics to a tool like this for professional development of system architecture during SDLC". Read as: four groups of measures of dP itself, the fourth being how well dP serves architecture work across the software development life cycle.
 
 - Which repos? A mix of small (about 5 services), medium and one large; pick ones whose architecture is documented, so the reference can be checked against the project's own diagrams.
 - Who draws the references? A second person agreeing on a sample of them would make the numbers stronger.

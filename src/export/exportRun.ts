@@ -170,7 +170,7 @@ function programArgs(): string[] {
 /** What came of the process, when it gave no answer. */
 function withoutAnswer(out: ChildOutcome): NotMade {
   const printed = "stderr" in out ? `\n${out.stderr.toString("utf-8")}` : "";
-  if (out.ok) return new NotMade("other", `The export gave no answer that dp can read.${printed}`);
+  if (out.ok) return new NotMade("other", `The export gave no answer that dP can read.${printed}`);
   switch (out.why) {
     case "timeout":
     case "cancelled":
@@ -270,7 +270,7 @@ export async function makePage(ask: PageAsk, signal: AbortSignal): Promise<MadeP
       if (JSON.stringify(after) === JSON.stringify(before)) {
         if (!answer.ok) throw new NotMade(answer.why, answer.detail);
         // Something in dp's environment points git at another repository than the project's own. The page named a version of that one.
-        if (answer.facts.commit !== after.commit) throw new NotMade("version", `The export is of commit ${answer.facts.commit}, and dp reads ${after.commit} for the same version.`);
+        if (answer.facts.commit !== after.commit) throw new NotMade("version", `The export is of commit ${answer.facts.commit}, and dP reads ${after.commit} for the same version.`);
         return (made = { facts: answer.facts, role: after.role, file: path.join(folder.dir, PAGE_FILE), current: () => isStill(after, ask), drop: folder.drop });
       }
       if (second) throw new NotMade("changed", "The model changed while the export was made, twice.");

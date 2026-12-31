@@ -38,7 +38,7 @@ afterEach(() => {
 });
 
 const ROLE_NEEDED = "Some role of this project, now or in the version you chose, cannot see everything. Choose the role that this export is for.";
-const TWICE = "The model was changed while dp made the export, two times in a row. Try again when nobody is changing it.";
+const TWICE = "The model was changed while dP made the export, two times in a row. Try again when nobody is changing it.";
 
 /** No export came of it, for this reason, and nothing is left of it. */
 async function notMade(c: Client, ask: object, status: number, detail: string): Promise<void> {
@@ -66,7 +66,7 @@ describe("the model changes while the export is made", () => {
     expect((await fetched(app, hash)).bytes.toString("utf-8")).toContain("Written meanwhile");
   });
 
-  it("each time: after the second try dp gives up", async () => {
+  it("each time: after the second try dP gives up", async () => {
     const { dir, c, ids } = await smallProject();
     run.after = (time) => ok(c.patch(`/api/elements/${ids.web}`, { description: `Written meanwhile, ${time}` }));
     await notMade(served(dir), {}, 409, TWICE);
@@ -146,12 +146,12 @@ describe("the model changes while the export is made", () => {
     expect(await times(dir, { version: `ref:${commit}` }, () => fs.appendFileSync(path.join(dir, "architecture", "workspace.json"), "\n"), commit)).toBe(1);
   });
 
-  it("a page of another commit than the one that dp reads is not taken", async () => {
+  it("a page of another commit than the one that dP reads is not taken", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { dir } = await smallProject();
     gitCommit(dir, "One", "2026-11-05T10:00:00Z");
     run.instead = answer("f".repeat(40));
-    await notMade(served(dir), { version: "ref:main" }, 422, "dp cannot read this version from git. Choose another one.");
+    await notMade(served(dir), { version: "ref:main" }, 422, "dP cannot read this version from git. Choose another one.");
   });
 });
 

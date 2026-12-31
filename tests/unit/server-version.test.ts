@@ -19,7 +19,7 @@ function updateOnDisk(): void {
 
 afterEach(() => vi.restoreAllMocks());
 
-describe("the version of the dp that runs", () => {
+describe("the version of the dP that runs", () => {
   it("is the one of package.json when it started, also after an update on disk", async () => {
     expect(version()).toBe(inPackage);
     const c = client(demoDir());
@@ -113,7 +113,7 @@ describe("a server with another version than the page", () => {
     says("1.2.0");
     for (let i = 0; i < 5; i++) says("1.3.0");
     expect(notes).toEqual([{ text: text("1.3.0"), label: "Reload" }]);
-    expect(text("1.3.0")).toBe("The server now runs dp 1.3.0. Reload the page to use it.");
+    expect(text("1.3.0")).toBe("The server now runs dP 1.3.0. Reload the page to use it.");
   });
 
   it("is told again for a third one, and not when it goes back and forth between two", () => {

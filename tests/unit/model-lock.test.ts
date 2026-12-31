@@ -119,7 +119,7 @@ describe("two processes on one project", () => {
 
     const before = filesIn(main.dir);
     let began = performance.now();
-    expect(() => addTo(main, "Ann")).toThrow(new ModelError("Another dp is saving this project at the moment, so this was not saved. Try again."));
+    expect(() => addTo(main, "Ann")).toThrow(new ModelError("Another dP is saving this project at the moment, so this was not saved. Try again."));
     const waited = performance.now() - began;
     expect(waited).toBeGreaterThan(LOCK_WAIT_MS - 100);
     expect(waited).toBeLessThan(LOCK_WAIT_MS + 3_000);
@@ -193,7 +193,7 @@ describe("a lock", () => {
     row(150);
     const [before, locks] = [filesIn(p.dir), locksIn(root)];
     const wait = vi.spyOn(Atomics, "wait");
-    const why = "The folder .dp/lock of this project holds lock files that dp did not make, so nothing can be saved. Stop every dp that has this project open, remove that folder, then try again.";
+    const why = "The folder .dp/lock of this project holds lock files that dP did not make, so nothing can be saved. Stop every dP that has this project open, remove that folder, then try again.";
     let ran = false;
     for (const needed of [false, true]) expect(() => withModelLock(root, () => (ran = true), { needed })).toThrow(new ModelError(why));
     expect(() => addTo(p, "Ann")).toThrow(new ModelError(why));
@@ -220,7 +220,7 @@ describe("a lock", () => {
     withModelLock(root, () => {
       const said = JSON.parse(fs.readFileSync(path.join(root, LOCK_FOLDER, LOCK_FILE), "utf-8")) as { id: string };
       const theirs = plant(root, `after-${said.id}.lock`, "00000000000000bb", { pid: process.pid });
-      const why = /took so long that another dp began/;
+      const why = /took so long that another dP began/;
       expect(() => renewLock(root), taken).toThrow(why);
       expect(() => addTo(p, "Ann"), taken).toThrow(why);
       expect(() => addTo(drafts.get(id), "Ann"), taken).toThrow(why);

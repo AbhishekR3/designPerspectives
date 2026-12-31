@@ -994,7 +994,7 @@ export const reviewHooks: DraftHooks = {
       if (!isImportDraft(drafts.main.dir, id)) return null;
       // Fail closed: nothing says which items a person accepted, so nothing is applied.
       throw new ModelError(
-        `The review of draft "${id}" is missing or cannot be read, so dp cannot tell which items were accepted and does not apply the draft. Use "Check again" in the review (or POST /api/import/review/verify) to make the review again from the import file, with every item waiting, then accept the items you want.`,
+        `The review of draft "${id}" is missing or cannot be read, so dP cannot tell which items were accepted and does not apply the draft. Use "Check again" in the review (or POST /api/import/review/verify) to make the review again from the import file, with every item waiting, then accept the items you want.`,
       );
     }
     const v = viewOf(drafts, id);

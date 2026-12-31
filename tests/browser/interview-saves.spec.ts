@@ -44,7 +44,7 @@ async function importAt(page: Page, p: string): Promise<void> {
 
 // ---------------------------------------------------------------- while a save runs
 
-test("a move made while an answer is saved waits for it, and dp does not move the person again", async ({ page, server }) => {
+test("a move made while an answer is saved waits for it, and dP does not move the person again", async ({ page, server }) => {
   scanned(server.root);
   await openAt(page, "about|about:name");
   await at(page, "about:name");
@@ -407,7 +407,7 @@ test("Approve all of these leaves a note alone and takes the answer that is pick
   await at(page, "c1:ask:support");
   await expect(page.locator("[data-testid^='iv-group-']")).toBeVisible();
   await expect(page.getByTestId("iv-approve-all")).toHaveCount(0);
-  await expect(page.getByTestId("interview-page")).not.toContainText("dp could not back");
+  await expect(page.getByTestId("interview-page")).not.toContainText("dP could not back");
 });
 
 test("an option of one's own: Add keeps the focus, a save takes what is not added yet, and Back asks about it", async ({ page, server }) => {
@@ -499,7 +499,7 @@ const linesOn = (root: string): string[] => {
   return all.flatMap((x) => (x.relationships ?? []).map((r) => `${name.get(r.sourceId)} -> ${name.get(r.destinationId)}: ${r.description}`)).sort();
 };
 
-test("a system that calls us and that we call: the way nobody asked about, and a line dp did not see", async ({ page, server }) => {
+test("a system that calls us and that we call: the way nobody asked about, and a line dP did not see", async ({ page, server }) => {
   bothWays(server.root);
   const TOUCH = "c2:touch:stripe";
   await openAt(page, `c2|${TOUCH}`);
@@ -742,7 +742,7 @@ test.describe("files beside an answer", () => {
       await page.getByTestId("pick-README.md").click();
       await expect(files).toContainText("README.md");
       await page.getByTestId("reference-local-button").click();
-      await expect(page.getByTestId("reference-local-note")).toContainText("dp writes your home folder as ~/");
+      await expect(page.getByTestId("reference-local-note")).toContainText("dP writes your home folder as ~/");
       await page.getByTestId("reference-local-path").fill(plan);
       await page.getByTestId("reference-local-save").click();
       await expect(files.getByRole("listitem")).toHaveCount(2);

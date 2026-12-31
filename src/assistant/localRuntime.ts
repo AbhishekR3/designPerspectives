@@ -106,7 +106,7 @@ export async function readRuntime(s: BmoSettings, opts: RuntimeOptions = {}): Pr
   const base = destination(s);
   const none = (reason: string, window: number | null = null): BmoRuntime => ({ provider: s.provider ?? null, model, window, loaded: null, gpuPercent: null, loadedContext: null, reason });
   if (!s.enabled) return none(LLM_OFF);
-  if (s.backend !== "direct") return none("Not asked: with these BMO settings dp calls no model itself.");
+  if (s.backend !== "direct") return none("Not asked: with these BMO settings dP calls no model itself.");
   if (!s.provider) return none("No provider is chosen in the BMO settings.");
   if (s.provider !== "ollama") return none("Not reported: only Ollama says it.");
   if (!model) return none("Name the model to use in the BMO settings.");
@@ -114,7 +114,7 @@ export async function readRuntime(s: BmoSettings, opts: RuntimeOptions = {}): Pr
   const { host } = new URL(base);
   const [show, ps] = await Promise.all([askShow(base, model, opts), ask(base, "/api/ps", null, opts)]);
   const unusable = (reason: string): BmoRuntime => ({ ...none(reason), unusable: true });
-  if (!show && !ps) return unusable(`dp could not reach Ollama at ${host}, or it gave no answer in time.`);
+  if (!show && !ps) return unusable(`dP could not reach Ollama at ${host}, or it gave no answer in time.`);
   // Ollama's own 404 is {"error": "model '...' not found"}; a 404 in another shape comes from something else at that address.
   if (show?.status === 404 && isObj(show.json) && typeof show.json.error === "string") return unusable(`Ollama at ${host} has no model "${model}".`);
   const window = windowIn(show);
@@ -126,6 +126,6 @@ export async function readRuntime(s: BmoSettings, opts: RuntimeOptions = {}): Pr
   }
   if (at.loaded === null) return none("Ollama did not say whether the model is loaded.", window);
   // The window and the GPU share are shown from their own fields, so the sentence does not say them again.
-  const reason = at.loaded ? "The model is loaded." : "The model is not loaded now: dp loads a model only when a run needs it.";
+  const reason = at.loaded ? "The model is loaded." : "The model is not loaded now: dP loads a model only when a run needs it.";
   return { provider: s.provider, model, window, ...at, reason };
 }

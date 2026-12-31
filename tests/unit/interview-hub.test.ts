@@ -196,7 +196,7 @@ describe("the start options in every combination", () => {
     expect([...seen].sort()).toEqual(["brought", "copy", "existing", "made", "no model"]);
   });
 
-  it("only a folder dp made is dp's to delete: one that was there, whatever was in it, is not marked", async () => {
+  it("only a folder dP made is dP's to delete: one that was there, whatever was in it, is not marked", async () => {
     const dir = hubDir();
     fs.mkdirSync(path.join(dir, "bare"));
     const c = hubClient(dir);

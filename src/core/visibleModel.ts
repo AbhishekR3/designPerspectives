@@ -156,7 +156,7 @@ export const CLEANED: {
   readonly unit: { readonly [T in Unit["t"]]: Part<UnitOf<T>> };
 } = {
   property: {
-    "dp.acks": { names: "findings, through their IDs. Stored as dp writes them they are units (`ack`); any other value is not read", clean: gone },
+    "dp.acks": { names: "findings, through their IDs. Stored as dP writes them they are units (`ack`); any other value is not read", clean: gone },
     "dp.archType": NOTHING,
     [ATTACHMENTS_KEY]: NOTHING,
     "dp.catalog": { names: "an entry of the hub's catalog, which is another project" },
@@ -170,7 +170,7 @@ export const CLEANED: {
       names: "files",
       clean: listOf((x, cut) => (isObj(x) && !(typeof x.file === "string" && cut.closed(x.file)) && !namesBeside(x, isContractKind(x.kind) ? CONTRACT_FIELDS : OF_NEWER_KIND, cut) ? x : undefined)),
     },
-    [CONTRACT_SEEN_KEY]: { names: "files, and lines. Stored as dp writes them they are units (`seen`); any other value is not read", clean: gone },
+    [CONTRACT_SEEN_KEY]: { names: "files, and lines. Stored as dP writes them they are units (`seen`); any other value is not read", clean: gone },
     "dp.cost": NOTHING,
     "dp.data": NOTHING,
     "dp.data.access": { names: "data of an end of the line, which is as visible as the line" },
@@ -197,7 +197,7 @@ export const CLEANED: {
       }),
     },
     [STEP_DATA_PROPERTY]: { names: "the steps of its flow, by their numbers: it follows the steps (`withoutSteps`)" },
-    [STICKIES_KEY]: { names: "what each note is stuck to. Stored as dp writes them they are units (`stk`); any other value is not read", clean: gone },
+    [STICKIES_KEY]: { names: "what each note is stuck to. Stored as dP writes them they are units (`stk`); any other value is not read", clean: gone },
     "dp.tag.*": NOTHING,
     "dp.tradeoffs": NOTHING,
     "dp.ui.url": NOTHING,
@@ -261,8 +261,8 @@ export const CLEANED: {
     properties: { names: "as the properties of an element", clean: (v, cut) => (isObj(v) ? cleanProperties(v, cut) : undefined) },
   },
   unit: {
-    ws: { names: "anything, in a field dp does not know", clean: (u, cut) => cleanValue(CLEANED.workspace, u, cut) },
-    model: { names: "anything: deployment nodes and other parts dp does not show", clean: gone },
+    ws: { names: "anything, in a field dP does not know", clean: (u, cut) => cleanValue(CLEANED.workspace, u, cut) },
+    model: { names: "anything: deployment nodes and other parts dP does not show", clean: gone },
     el: { names: "itself, and what its fields name", clean: (u, cut) => (cut.hidden.elements.has(String(u.v.id)) ? undefined : cleanObject(u, ELEMENT_FIELDS, cut)) },
     rel: { names: "itself, its ends, and what its fields name", clean: (u, cut) => (cut.hidden.relationships.has(String(u.v.id)) ? undefined : cleanObject(u, LINE_FIELDS, cut)) },
     view: { names: "what the diagram is about, and the lines of a flow's steps", clean: cleanView },
@@ -278,8 +278,8 @@ export const CLEANED: {
         return cut.hidden.marks.has(markKey(u.rel, u.v)) || namesBeside(rest, MARK_FIELDS, cut) ? undefined : u;
       },
     },
-    views: { names: "anything: views and settings of views that are not dp's own", clean: gone },
-    sc: { names: "anything, in a part dp does not know", clean: (u, cut) => cleanValue(CLEANED.sidecar, u, cut) },
+    views: { names: "anything: views and settings of views that are not dP's own", clean: gone },
+    sc: { names: "anything, in a part dP does not know", clean: (u, cut) => cleanValue(CLEANED.sidecar, u, cut) },
     preset: NOTHING,
     rule: NOTHING,
     tg: NOTHING,

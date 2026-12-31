@@ -94,7 +94,7 @@ test("history that git had no time to give is said to be missing, not that nothi
   await page.getByTestId("pd-backtrack-7").click();
   const bt = page.getByTestId("backtrack");
   await expect(page.getByTestId("backtrack-history-problem")).toHaveText(`Some history is missing. ${why}`);
-  await expect(bt).toContainText("dp cannot say what changed on this path.");
+  await expect(bt).toContainText("dP cannot say what changed on this path.");
   await expect(page.getByTestId("backtrack-detail")).toContainText("Not known: some history is missing.");
   await expect(bt).not.toContainText("not in a git repository");
   await expect(bt).not.toContainText("Nothing on this path changed");

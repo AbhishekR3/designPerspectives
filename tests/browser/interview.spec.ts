@@ -44,7 +44,7 @@ test("the whole interview with the keyboard alone: scan, answer, build, open the
   putRepo(server.root);
   const press = (key: string) => page.keyboard.press(key);
   await openAt(page);
-  await expect(page.getByRole("heading", { name: "First dp reads the code." })).toBeFocused();
+  await expect(page.getByRole("heading", { name: "First dP reads the code." })).toBeFocused();
   await tabTo(page, "iv-scan");
   await press("Enter");
 
@@ -444,7 +444,7 @@ async function buildAndApply(page: Page): Promise<void> {
   await page.getByTestId("apply-confirm").click();
 }
 
-test("build, see in the review what dp could not check, apply, and go on with the containers", async ({ page, server }) => {
+test("build, see in the review what dP could not check, apply, and go on with the containers", async ({ page, server }) => {
   test.setTimeout(60_000);
   scanned(server.root);
   answered(server.root, ...FIRST);
@@ -459,7 +459,7 @@ test("build, see in the review what dp could not check, apply, and go on with th
   const unchecked = page.getByTestId("review-unchecked");
   await unchecked.locator("summary").click();
   await expect(unchecked).toContainText("Shop");
-  await expect(unchecked).toContainText("You accepted this; dp could not check it");
+  await expect(unchecked).toContainText("You accepted this; dP could not check it");
 
   // The interview knows the draft while it is open, and asks for no second one.
   await openAt(page, "c1");
@@ -501,7 +501,7 @@ test("Approve all of these takes what the code backs and leaves the rest", async
   await expect(page.getByTestId("iv-approve-all")).toHaveCount(0);
 });
 
-test("inside a container: the files to open first, from what dp suggests, from the list and from a search", async ({ page, server }) => {
+test("inside a container: the files to open first, from what dP suggests, from the list and from a search", async ({ page, server }) => {
   scanned(server.root);
   answered(server.root, ...FIRST);
   brought(server.root, "c1");

@@ -82,7 +82,7 @@ function asked(work: () => void): string[] {
   return seen;
 }
 
-describe("which folders dp refuses", () => {
+describe("which folders dP refuses", () => {
   it("takes a folder of code in the hub or outside it, one in the project and one that holds it", () => {
     const hub = hubOf();
     const repo = folder(tmpDir(), "repo");
@@ -103,7 +103,7 @@ describe("which folders dp refuses", () => {
     const shut = folder(hub.dir, "shut");
     fs.chmodSync(shut, 0o000);
     try {
-      expect(why(hub, shut)).toMatch(/^dp cannot read the folder /);
+      expect(why(hub, shut)).toMatch(/^dP cannot read the folder /);
     } finally {
       fs.chmodSync(shut, 0o755);
     }
@@ -147,13 +147,13 @@ describe("which folders dp refuses", () => {
       expect(why(hub, p), p).toMatch(said);
   });
 
-  it("refuses whole disks, the home folder, dp's key and package, private and hidden folders", () => {
+  it("refuses whole disks, the home folder, dP's key and package, private and hidden folders", () => {
     const hub = hubOf();
     expect(why(hub, "/")).toMatch(/cannot be the whole disk/);
     expect(why(hub, os.homedir())).toMatch(/home folder/);
     expect(why(hub, path.dirname(real(os.homedir())))).toMatch(/home folder|whole disk/);
-    for (const p of [folder(keyDir()), folder(keyDir(), "deeper"), path.dirname(keyDir())]) expect(why(hub, p), p).toMatch(/where dp keeps its key|hidden/);
-    expect(why(hub, path.join(PACKAGE_ROOT, "src"))).toMatch(/is a folder of dp itself/);
+    for (const p of [folder(keyDir()), folder(keyDir(), "deeper"), path.dirname(keyDir())]) expect(why(hub, p), p).toMatch(/where dP keeps its key|hidden/);
+    expect(why(hub, path.join(PACKAGE_ROOT, "src"))).toMatch(/is a folder of dP itself/);
     expect(why(hub, folder(tmpDir(), "repo", ".git", "x"))).toMatch(/\.git or \.dp folder/);
     expect(why(hub, folder(tmpDir(), ".private", "x"))).toMatch(/hidden/);
     if (process.platform === "darwin") for (const p of ["/Volumes", "/System/Volumes", "/System/Volumes/Data"]) expect(why(hub, p), p).toMatch(/whole disk/);
@@ -301,7 +301,7 @@ describe("the code folder that hub.json names", () => {
     confirm(hub, repo);
     const file = path.join(keyDir(), "code-folders-accepted.json");
     fs.writeFileSync(file, "{ not json");
-    expect(codeAnswer(hub, "shop")).toMatchObject({ kind: "off", problem: { text: expect.stringMatching(/^dp cannot tell whether somebody confirmed the folder /) } });
+    expect(codeAnswer(hub, "shop")).toMatchObject({ kind: "off", problem: { text: expect.stringMatching(/^dP cannot tell whether somebody confirmed the folder /) } });
     expect(() => confirm(hub, repo)).toThrow(ModelError);
     expect(fs.readFileSync(file, "utf-8")).toBe("{ not json");
     expect(() => forgetFolder(hub.dir, "shop")).not.toThrow();
@@ -446,7 +446,7 @@ describe("choosing a folder", () => {
 });
 
 describe("accepting what hub.json names", () => {
-  it("confirms the folders outside the hub that dp may use, and says what it did with each", () => {
+  it("confirms the folders outside the hub that dP may use, and says what it did with each", () => {
     const repo = folder(real(tmpDir()), "repo");
     const hub = hubOf({ codeRoot: repo }, { codeRoot: path.join(repo, "gone") });
     const gone = `bank: not accepted. The folder ${path.join(real(repo), "gone")} does not exist.`;

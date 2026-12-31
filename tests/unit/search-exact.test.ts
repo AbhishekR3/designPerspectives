@@ -91,7 +91,7 @@ describe("what is called exactly what was typed", () => {
     }
   });
 
-  it("also a page, a diagram, a file and a section of dp's help, by the whole of their name", () => {
+  it("also a page, a diagram, a file and a section of dP's help, by the whole of their name", () => {
     expect(exactFor("data access").map((r) => r.id)).toContain("page:access");
     expect(exactFor("the shop — containers").map((r) => r.id)).toEqual(["diagram:containers-shop"]);
     expect(exactFor("zebra.py").map((r) => r.kind)).toEqual(["Code"]);

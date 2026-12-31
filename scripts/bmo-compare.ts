@@ -107,7 +107,7 @@ const runPath = (model: string, effort: string, repeat: number, key: string): st
 /** Every case's prompt, built and written as `dp bmo eval --preview` does. */
 async function prompts(): Promise<{ built: BuiltCase[]; combined: string; dispose: () => void; fx: ReturnType<typeof makeFixture> }> {
   fs.mkdirSync(project, { recursive: true });
-  if (readSettings(project).backend !== "handoff") die("The backend of DIR/project is not the handoff: with another one dp would send the prompts itself.");
+  if (readSettings(project).backend !== "handoff") die("The backend of DIR/project is not the handoff: with another one dP would send the prompts itself.");
   const cases = loadCases(undefined, { ...(opt("task") ? { task: opt("task")! } : {}), ...(opt("case") ? { case: opt("case")! } : {}) });
   const fx = makeFixture();
   const { built, problems } = await buildCases(fx, cases, DEST);

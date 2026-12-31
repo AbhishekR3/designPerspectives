@@ -179,7 +179,7 @@ test("Save this body as the example refuses a body over 1,000 characters, shows 
 
 // ------------------------------------------------------------------ SEC-02
 
-test("opening a code file of 1,000,001 bytes says its size and that dp opens files up to 1,000,000", async ({ page, server }) => {
+test("opening a code file of 1,000,001 bytes says its size and that dP opens files up to 1,000,000", async ({ page, server }) => {
   const rel = "sample_code/big.py";
   fs.writeFileSync(path.join(server.root, rel), "x".repeat(1_000_001));
   const linked = await fetch(`${server.url}api/decisions`, {
@@ -193,7 +193,7 @@ test("opening a code file of 1,000,001 bytes says its size and that dp opens fil
   await page.getByTestId("open-decisions").click();
   await page.getByTestId(`decision-${id}`).click();
   await page.getByTestId("decision-link-0").click();
-  const message = "The file is 1,000,001 bytes; dp opens and saves code files of up to 1,000,000 bytes (1 MB). Edit it outside dp.";
+  const message = "The file is 1,000,001 bytes; dP opens and saves code files of up to 1,000,000 bytes (1 MB). Edit it outside dP.";
   await expect(page.getByText(message)).toBeVisible();
   // The editor does not show the cut text.
   await expect(page.getByTestId("code-editor")).toHaveCount(0);

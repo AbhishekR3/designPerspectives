@@ -39,7 +39,7 @@ describe("the findings of the prompt", () => {
     expect(findings(dir, { task: "antipattern-review", refs: ["a"], entries: ["list:loop"] })).toContain("No loops of dependencies");
   });
 
-  it("not of a rule a person switched off, and dp's word says it is switched off", () => {
+  it("not of a rule a person switched off, and dP's word says it is switched off", () => {
     const dir = projectOf(LOOP, { overrides: { "structure/cycle": { off: true } } });
     expect(findings(dir, loop)).not.toContain("No loops of dependencies");
     expect(said(dir, loop)[0]).toMatchObject({ state: "switched-off", findings: [] });
@@ -47,23 +47,23 @@ describe("the findings of the prompt", () => {
 
   it("say that nothing is open, and not more, when there is nothing", () => {
     const text = findings(demo(), { task: "antipattern-review", element: API, entries: ["list:loop"] });
-    expect(text).toContain("Nothing open. That says nothing about what dp has no check for.");
+    expect(text).toContain("Nothing open. That says nothing about what dP has no check for.");
   });
 
-  it("not of an acknowledged one, and dp's word says it is acknowledged, which BMO's verdict is measured against", async () => {
+  it("not of an acknowledged one, and dP's word says it is acknowledged, which BMO's verdict is measured against", async () => {
     const dir = projectOf(LOOP, { presets: { structure: true } });
     const c = client(dir);
     const all = (await ok(c.get("/api/findings"))).findings as { id: string; rule: string }[];
     for (const f of all.filter((x) => x.rule === "structure/cycle")) await ok(c.post("/api/findings/acknowledge", { finding: f.id, reason: "ZEBRA" }));
     expect(findings(dir, loop)).not.toContain("No loops of dependencies");
     const { result } = await run(env(dir), loop, reviewAnswer([{ entry: "list:loop", verdict: "not-found" }]));
-    expect(result.review?.rows[0]).toMatchObject({ dp: { state: "acknowledged" }, disagreement: 'dp\'s own check found something here, which is acknowledged; BMO says "Not found".' });
+    expect(result.review?.rows[0]).toMatchObject({ dp: { state: "acknowledged" }, disagreement: 'dP\'s own check found something here, which is acknowledged; BMO says "Not found".' });
   });
 
   it('is not "nothing" for a decision about another part, which a person can still ask about', async () => {
     const body = { task: "check-decisions", element: "session-cache", decisions: ["0005"] };
     const [dp] = said(demo(), body);
-    expect(dp).toMatchObject({ state: "not-checked", findings: [], reasons: ["The decision is not about this part of the design, so dp did not check it here."] });
+    expect(dp).toMatchObject({ state: "not-checked", findings: [], reasons: ["The decision is not about this part of the design, so dP did not check it here."] });
     const { result } = await run(env(), body, reviewAnswer([{ entry: "0005", verdict: "possibly-violated", statements: [because("It is here.", "session-cache")] }]));
     expect(result.review?.rows[0]?.disagreement).toBeUndefined();
     expect(said(demo(), { ...body, element: "database" })[0]).toMatchObject({ state: "clear", reasons: [] });
@@ -72,9 +72,9 @@ describe("the findings of the prompt", () => {
   it("are beside BMO's word in words when the two do not agree", async () => {
     const dir = projectOf(LOOP);
     const { result } = await run(env(dir), loop, reviewAnswer([{ entry: "list:loop", verdict: "not-found" }]));
-    expect(result.review?.rows[0]?.disagreement).toBe('dp\'s own check found something here; BMO says "Not found".');
+    expect(result.review?.rows[0]?.disagreement).toBe('dP\'s own check found something here; BMO says "Not found".');
     const clear = await run(env(dir), { ...loop, element: "bank" }, reviewAnswer([{ entry: "list:loop", verdict: "present", statements: [because("They call each other.", "bank")] }]));
-    expect(clear.result.review?.rows[0]?.disagreement).toBe('dp\'s own check found nothing here; BMO says "Present".');
+    expect(clear.result.review?.rows[0]?.disagreement).toBe('dP\'s own check found nothing here; BMO says "Present".');
   });
 });
 
@@ -95,7 +95,7 @@ async function both(dir: string, element: string, notes: string[], decisions: st
   return { hand, bmo };
 }
 
-describe("dp's word beside BMO's", () => {
+describe("dP's word beside BMO's", () => {
   it.each([
     ["the demo's system", SYSTEM, ["0002", "0005"]],
     ["the demo's API Application", API, ["0005"]],
@@ -142,7 +142,7 @@ describe("a finding about something outside the part, which only names what is i
     expect(findings(demo(), reach).split(ELSEWHERE)).toHaveLength(2);
     // What dp found on the diagram itself still counts against BMO's word.
     const { result } = await run(env(), reach, reviewAnswer([{ entry: "list:outside-reach", verdict: "not-found" }]));
-    expect(result.review?.rows[0]?.disagreement).toBe('dp\'s own check found something here; BMO says "Not found".');
+    expect(result.review?.rows[0]?.disagreement).toBe('dP\'s own check found something here; BMO says "Not found".');
   });
 
   it("is no word on what a draft changes, so the two do not disagree", async () => {
@@ -161,7 +161,7 @@ describe("a finding about something outside the part, which only names what is i
   it("is not a loop that goes through the part and starts elsewhere", async () => {
     const dir = projectOf(LOOP);
     const { result } = await run(env(dir), { task: "antipattern-review", element: "b", entries: ["list:loop"] }, reviewAnswer([{ entry: "list:loop", verdict: "not-found" }]));
-    expect(result.review?.rows[0]).toMatchObject({ dp: { state: "found", findings: [{ target: { id: "a" } }] }, disagreement: 'dp\'s own check found something here; BMO says "Not found".' });
+    expect(result.review?.rows[0]).toMatchObject({ dp: { state: "found", findings: [{ target: { id: "a" } }] }, disagreement: 'dP\'s own check found something here; BMO says "Not found".' });
     expect(result.review?.rows[0]?.dp.outside).toBeUndefined();
   });
 
@@ -171,7 +171,7 @@ describe("a finding about something outside the part, which only names what is i
     expect(dp).toMatchObject({ state: "found", findings: [{ target: { id: "db" } }] });
     expect(dp!.outside).toBeUndefined();
     const { result } = await run(env(dir), { task: "antipattern-review", element: "api", entries: ["list:shared-store"] }, reviewAnswer([{ entry: "list:shared-store", verdict: "not-found" }]));
-    expect(result.review?.rows[0]?.disagreement).toBe('dp\'s own check found something here; BMO says "Not found".');
+    expect(result.review?.rows[0]?.disagreement).toBe('dP\'s own check found something here; BMO says "Not found".');
     const idx = buildIndex(model(LOOP));
     const rules = ["structure/cycle", "runtime/event-loop", "data/shared-database", "data/several-writers", "data/sensitive-readers", "runtime/unread-topic"];
     expect(rules.map((rule) => outsideTest(idx, { type: "element", id: "a" })({ rule, target: { type: "element", id: "b" } }))).toEqual(rules.map(() => false));

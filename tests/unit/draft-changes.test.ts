@@ -133,7 +133,7 @@ describe("a change by someone else is recorded (the core)", () => {
     expect(changed(s.dir, s.id)).toBeUndefined();
   });
 
-  it("every other key is kept, the ones dp does not know too, and update() keeps `changed`", () => {
+  it("every other key is kept, the ones dP does not know too, and update() keeps `changed`", () => {
     const s = core();
     const file = draftJson(s.dir, s.id);
     fs.writeFileSync(file, JSON.stringify({ ...meta(s.dir, s.id), branch: "feat/x", link: "https://example.com/1", futureKey: { nested: [1, 2] } }, null, 2) + "\n");
@@ -148,7 +148,7 @@ describe("a change by someone else is recorded (the core)", () => {
     expect(renamed).toMatchObject({ title: "Plan renamed", description: "Why", author: "Ana", branch: "feat/x", futureKey: { nested: [1, 2] }, changed: after.changed });
   });
 
-  it("never writes over a draft.json that is missing or that dp cannot read", () => {
+  it("never writes over a draft.json that is missing or that dP cannot read", () => {
     const s = core();
     s.person.name = "Ben";
     fs.writeFileSync(draftJson(s.dir, s.id), "{ not json");
@@ -178,11 +178,11 @@ describe("a change by someone else is recorded (the core)", () => {
     expect(fs.lstatSync(draftJson(s.dir, s.id)).isSymbolicLink()).toBe(true);
   });
 
-  it("a rename never writes over a draft.json dp cannot read, and works when there is none", () => {
+  it("a rename never writes over a draft.json dP cannot read, and works when there is none", () => {
     const s = core();
     const text = '<<<<<<< HEAD\n{"title":"Plan"}\n=======\n{"title":"Other"}\n>>>>>>> branch\n';
     fs.writeFileSync(draftJson(s.dir, s.id), text);
-    expect(() => s.drafts.update(s.id, { title: "Renamed" })).toThrow(/cannot be read, so dp does not write over them/);
+    expect(() => s.drafts.update(s.id, { title: "Renamed" })).toThrow(/cannot be read, so dP does not write over them/);
     expect(fs.readFileSync(draftJson(s.dir, s.id), "utf-8")).toBe(text);
     fs.rmSync(draftJson(s.dir, s.id));
     s.drafts.update(s.id, { title: "Renamed" });

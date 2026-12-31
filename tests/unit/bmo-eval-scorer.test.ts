@@ -118,7 +118,7 @@ describe("citeKeys and citeFailure", () => {
     expect(citeKeys(bad(cite("note", "ghost"), "not in the material sent"))).toEqual(["note:ghost", "model:ghost"]);
     expect(citeKeys(bad(cite("file", "sample_code/payments/fraud-client.ts (lines 3-4)"), "not in the material sent"))).toEqual(["file:sample_code/payments/fraud-client.ts"]);
     expect(citeKeys(bad(cite("fact", "package-entry:x"), "not in the material sent"))).toEqual(["fact:package-entry:x"]);
-    expect(citeKeys(bad(cite("weird", "x"), "not a kind of cite dp knows"))).toEqual([]);
+    expect(citeKeys(bad(cite("weird", "x"), "not a kind of cite dP knows"))).toEqual([]);
   });
   it("sorts failures into forged, misquoted and malformed", () => {
     expect(citeFailure(bad(cite("model", "x"), "not in the material sent"))).toBe("forged");
@@ -127,7 +127,7 @@ describe("citeKeys and citeFailure", () => {
     expect(citeFailure(bad(cite("file", "x"), "line 7 was not sent"))).toBe("forged");
     expect(citeFailure(bad(cite("model", "x", "q"), "the quote is not in the cited material"))).toBe("misquoted");
     expect(citeFailure(bad(cite("file", "x"), '"abc" is not a line or a range of lines'))).toBe("malformed");
-    expect(citeFailure(bad(cite("weird", "x"), "not a kind of cite dp knows"))).toBe("malformed");
+    expect(citeFailure(bad(cite("weird", "x"), "not a kind of cite dP knows"))).toBe("malformed");
   });
 
   it("agrees with checkCite on a real index", () => {
@@ -590,7 +590,7 @@ describe("the scorer and the runner", () => {
         return (await runOne(fx, built[0]!, raw)).rows[0]!;
       };
 
-      it("a file dp finds counts as a cited fact, with and without a name in it", async () => {
+      it("a file dP finds counts as a cited fact, with and without a name in it", async () => {
         for (const entry of [{ path: FRAUD }, { path: FRAUD, name: "fraudScore" }, { path: FRAUD, name: "fraudScore", line: 2 }]) {
           const r = await score(component([entry]));
           expect(r.facts.cited, JSON.stringify(entry)).toEqual([`file:${FRAUD}`]);
@@ -611,7 +611,7 @@ describe("the scorer and the runner", () => {
         expect(gone.detail).toMatchObject({ keyCodeLeftOut: [`${GONE}. The file is not there any more.`] });
       });
 
-      it("a file outside the object's code paths makes dp refuse the file; a forbidden one is still found", async () => {
+      it("a file outside the object's code paths makes dP refuse the file; a forbidden one is still found", async () => {
         const r = await score(component([{ path: GONE }], { codePaths: [FRAUD] }));
         expect(r.valid).toBe(false);
         expect(r.forbidden).toEqual([`file:${GONE}`]);

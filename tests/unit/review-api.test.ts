@@ -29,7 +29,7 @@ const acknowledge = (finding: string) => ok(c.post("/api/findings/acknowledge", 
 // ------------------------------------------------------------------ the choices
 
 describe("what a review can be made of", () => {
-  it("dp's list, the notes of the library, the open findings and the rules, and nothing is written", async () => {
+  it("dP's list, the notes of the library, the open findings and the rules, and nothing is written", async () => {
     await addNote({ title: "Entity Trap", kind: "anti-pattern", check: true, summary: "Tables as services.", signs: "- One service per table" });
     await addNote({ title: "House words" });
     const { answer, files } = await watched(dir, () => choices());
@@ -147,7 +147,7 @@ describe("starting a review", () => {
     expect(await review(client(dir), answer.review.id)).toEqual(answer);
   });
 
-  it("takes each text from dp: a finding's title, a rule's meaning, and a note's title as a problem to look for", async () => {
+  it("takes each text from dP: a finding's title, a rule's meaning, and a note's title as a problem to look for", async () => {
     const kinds = { "anti-pattern": "Entity Trap", pattern: "Circuit Breaker", principle: "One job each", checklist: "Before a release", note: "House words" } as const;
     for (const [kind, title] of Object.entries(kinds)) await addNote({ title, kind: kind as keyof typeof kinds });
     const [loop] = await findingsOf(c, CYCLE);
@@ -279,12 +279,12 @@ describe("a review that cannot be started", () => {
     await stale({ findings: [noOwner!.id] }, 409, /^One of the findings is gone: /);
   });
 
-  it("a finding dp could not look at again is not called gone", async () => {
+  it("a finding dP could not look at again is not called gone", async () => {
     // The line names no technology, so nobody can tell whether it is encrypted.
     const parts: Parts = { containers: [...boxes("api"), store("db", "database", [{ name: "cards", kind: "table", sensitive: true }])], lines: [line("api", "db", { cards: "R" })] };
     dir = projectOf(parts, { presets: { "security-basics": true } });
     c = client(dir);
-    await stale({ findings: ["security/unencrypted-sensitive:0000000000-0000000000"] }, 409, /^dp could not look at one of the findings again, so the review was not started\. .*names no technology/);
+    await stale({ findings: ["security/unencrypted-sensitive:0000000000-0000000000"] }, 409, /^dP could not look at one of the findings again, so the review was not started\. .*names no technology/);
   });
 
   it("at most 200 rows: as many are taken, and one more is refused whole", async () => {
@@ -415,7 +415,7 @@ describe("a refused change", () => {
 // ------------------------------------------------------------------ reads
 
 describe("reading", () => {
-  it("a review, the choices and the checklist writes nothing, also with the single file of an earlier dp", async () => {
+  it("a review, the choices and the checklist writes nothing, also with the single file of an earlier dP", async () => {
     const made = await start(c, { list: true });
     const [first] = made.rows;
     // As the file was before it was split: one list of all items.

@@ -122,7 +122,7 @@ function chattyPairs(idx: Index, from: number): ProducerResult {
       if (all.length >= from) isUnsure(a, b, all);
     }
   }
-  const reason = `Lines stop at a whole software system, and the model does not say at which of its containers, so dp cannot tell whether ${from} or more go between two containers there: ${firstNames([...unsure])}. Draw the lines at the container.`;
+  const reason = `Lines stop at a whole software system, and the model does not say at which of its containers, so dP cannot tell whether ${from} or more go between two containers there: ${firstNames([...unsure])}. Draw the lines at the container.`;
   return { rules: [rule], found, notRun: unsure.size ? [{ rules: [rule], reason, restsOn: resting(behind) }] : [] };
 }
 
@@ -313,7 +313,7 @@ function unclearQueueReasons(idx: Index, facts: AccessFacts, rule: RuleId): NotR
   return [
     {
       rules: [rule],
-      reason: `${plural(queues.length, "container has", "containers have")} the technology of a queue but no symbol, so dp does not take what ${queues.length === 1 ? "it holds" : "they hold"} for topics: ${namesOf(idx, queues)}. Choose the symbol Queue / stream, or the one that fits.`,
+      reason: `${plural(queues.length, "container has", "containers have")} the technology of a queue but no symbol, so dP does not take what ${queues.length === 1 ? "it holds" : "they hold"} for topics: ${namesOf(idx, queues)}. Choose the symbol Queue / stream, or the one that fits.`,
       restsOn: restingAround(idx, queues),
     },
   ];
@@ -448,14 +448,14 @@ function eventLoops(idx: Index, facts: AccessFacts): ProducerResult {
   if (silent.length)
     reasons.push({
       rules: [rule],
-      reason: `${plural(silent.length, "line between a container and a queue has", "lines between a container and a queue have")} no data letters, so dp cannot tell whether events go round over ${silent.length === 1 ? "it" : "them"}: ${firstNames(silent.map((r) => lineName(idx, r)))}. Choose the letters: R reads, C and U write.`,
+      reason: `${plural(silent.length, "line between a container and a queue has", "lines between a container and a queue have")} no data letters, so dP cannot tell whether events go round over ${silent.length === 1 ? "it" : "them"}: ${firstNames(silent.map((r) => lineName(idx, r)))}. Choose the letters: R reads, C and U write.`,
       restsOn: resting(silent.map((r) => r.id)),
     });
   const systems = loopsOverSystems(idx, topics, loopOf);
   if (systems.length)
     reasons.push({
       rules: [rule],
-      reason: `${plural(systems.length, "whole software system reads or writes", "whole software systems read or write")} topics, and the model does not say which of the containers does, so dp cannot tell whether events go round in a loop there: ${namesOf(idx, systems)}. Draw the lines at the container.`,
+      reason: `${plural(systems.length, "whole software system reads or writes", "whole software systems read or write")} topics, and the model does not say which of the containers does, so dP cannot tell whether events go round in a loop there: ${namesOf(idx, systems)}. Draw the lines at the container.`,
       // The loop would go through topics that these do not name.
       restsOn: resting([...systems, ...linesOf(topics.values())]),
     });

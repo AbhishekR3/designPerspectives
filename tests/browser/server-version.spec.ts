@@ -45,7 +45,7 @@ async function withNotice(page: Page): Promise<void> {
   await expect(description(page)).toBeVisible();
   await serverRuns(page, "99.1.0");
   await lookAgain(page);
-  await expect(notice(page)).toContainText("The server now runs dp 99.1.0. Reload the page to use it.");
+  await expect(notice(page)).toContainText("The server now runs dP 99.1.0. Reload the page to use it.");
   await markPage(page);
 }
 
@@ -61,7 +61,7 @@ test("in a project it is said once, stays gone when it is dismissed, and is said
 
   await serverRuns(page, "99.1.0");
   await lookAgain(page);
-  await expect(notice(page)).toContainText("The server now runs dp 99.1.0. Reload the page to use it.");
+  await expect(notice(page)).toContainText("The server now runs dP 99.1.0. Reload the page to use it.");
   await expect(reload(page)).toHaveText("Reload");
   await notice(page)
     .getByRole("button", { name: /dismiss/i })
@@ -76,7 +76,7 @@ test("in a project it is said once, stays gone when it is dismissed, and is said
 
   await serverRuns(page, "99.2.0");
   await lookAgain(page);
-  await expect(notice(page)).toContainText("The server now runs dp 99.2.0.");
+  await expect(notice(page)).toContainText("The server now runs dP 99.2.0.");
   // Nothing typed: Reload asks nothing, and the new page says nothing of it, for it came from that version.
   await markPage(page);
   await reload(page).click();
@@ -338,7 +338,7 @@ test("another report covers it and does not take it away", async ({ page }) => {
   await expect(notice(page)).toContainText("Copying is not allowed here.");
   const dismiss = notice(page).getByRole("button", { name: /dismiss/i });
   await dismiss.click();
-  await expect(notice(page)).toContainText("The server now runs dp 99.1.0.");
+  await expect(notice(page)).toContainText("The server now runs dP 99.1.0.");
   await dismiss.click();
   await expect(notice(page)).toHaveCount(0);
 });
@@ -355,7 +355,7 @@ test.describe("somebody else signs in in this tab", () => {
     await page.getByTestId("sign-out").click();
     await expect(page.getByTestId("sign-in-name")).toBeVisible();
     await signIn(page, "engineer");
-    await expect(notice(page)).toContainText("The server now runs dp 99.1.0.");
+    await expect(notice(page)).toContainText("The server now runs dP 99.1.0.");
   });
 });
 
@@ -366,7 +366,7 @@ test("on the pages of a hub it is said too, once, in the project that is opened 
   await expect(notice(page)).toHaveCount(0);
   await serverRuns(page, "99.1.0");
   await lookAgain(page);
-  await expect(notice(page)).toContainText("The server now runs dp 99.1.0. Reload the page to use it.");
+  await expect(notice(page)).toContainText("The server now runs dP 99.1.0. Reload the page to use it.");
   // Into a project of the hub: the same version is no news there.
   await notice(page)
     .getByRole("button", { name: /dismiss/i })

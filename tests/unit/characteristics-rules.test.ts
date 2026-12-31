@@ -95,8 +95,8 @@ describe(UNKNOWN, () => {
 
   it.each([
     ["an unknown name", "impacts: [Speed:+1]\n", "Speed", /expects a change of "Speed"/],
-    ["an item it cannot read", "impacts: [Security:+9]\n", "Security:+9", /that dp cannot read/],
-    ["a value that is no list", "impacts: lots\n", "lots", /that dp cannot read/],
+    ["an item it cannot read", "impacts: [Security:+9]\n", "Security:+9", /that dP cannot read/],
+    ["a value that is no list", "impacts: lots\n", "lots", /that dP cannot read/],
   ])("finds %s, as a warning whose key facts are the decision and the text as written", (_what, front, text, title) => {
     const said = impacts([decision(front)]);
     expect(said.found).toHaveLength(1);
@@ -127,7 +127,7 @@ describe(UNKNOWN, () => {
     expect(impacts([later, decision("", "0001-other.md")]).found[0]!.id).toBe(first.id);
   });
 
-  it("says that it could not look at a decision that dp cannot read", () => {
+  it("says that it could not look at a decision that dP cannot read", () => {
     const said = impacts([parseDecision("0001-bad.md", "no front matter\n"), decision("impacts: [Speed:+1]\n", "0002-b.md")]);
     expect(said.found).toHaveLength(1);
     expect(said.notChecked.join(" ")).toMatch(/0001-bad\.md|cannot be read/);

@@ -105,7 +105,7 @@ describe("POST /api/contracts/checked", () => {
     expect(marksOn(dir, "app--payments")).toHaveLength(0);
   });
 
-  it("is a 422 for a body that is not right, and for a thing dp cannot read", async () => {
+  it("is a 422 for a body that is not right, and for a thing dP cannot read", async () => {
     const dir = payShop();
     const c = client(dir);
     const [item] = asked(on(await list(c), "app--payments"));

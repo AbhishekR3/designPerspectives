@@ -124,7 +124,7 @@ export function SectionPage({ v, gone, build }: { v: View; gone: boolean; build:
       {!!section.unplaced?.length && (
         <details className="import-details" data-testid="iv-unplaced">
           <summary>Folders below no container ({section.unplaced.length})</summary>
-          <p className="muted small">dp found parts in these folders, but no container of the model has them in its code paths.</p>
+          <p className="muted small">dP found parts in these folders, but no container of the model has them in its code paths.</p>
           <ul>
             {section.unplaced.map((p) => (
               <li key={p}>
@@ -148,7 +148,7 @@ export function SectionPage({ v, gone, build }: { v: View; gone: boolean; build:
                   {droppedWords(d)}{" "}
                   <span className="muted small">
                     {byWhom("answered", d.by, when(d.at))}
-                    {d.noCode && ". dp finds no code of its own at its code path in the model: with the path put right, this is asked again"}
+                    {d.noCode && ". dP finds no code of its own at its code path in the model: with the path put right, this is asked again"}
                   </span>
                 </span>
                 {!v.locked && !data.rescan && (
@@ -227,7 +227,7 @@ function ContextBox({ v, onDirty, save }: { v: View; /** It holds something that
   if (locked)
     return (
       <div className="iv-group" data-testid="iv-context">
-        <h3>What dp should know besides</h3>
+        <h3>What dP should know besides</h3>
         <p className="iv-text">{stored!.text}</p>
         <FileRefs files={stored!.files ?? []} onChange={null} onOpenFile={v.onOpenFile} />
         <p className="muted small">{byWhom("Written", stored!.by, when(stored!.at))}</p>
@@ -256,7 +256,7 @@ function ContextBox({ v, onDirty, save }: { v: View; /** It holds something that
   return (
     <div className="iv-group" ref={box} data-testid="iv-context">
       <label className="field" htmlFor={id}>
-        <span>Anything else dp should know?</span>
+        <span>Anything else dP should know?</span>
         <textarea
           id={id}
           rows={4}
@@ -273,7 +273,7 @@ function ContextBox({ v, onDirty, save }: { v: View; /** It holds something that
         />
       </label>
       <p className="muted small" id={`${id}-h`}>
-        {draft.text.length.toLocaleString("en-US")} of {CONTEXT_MAX.toLocaleString("en-US")} characters. Saved in the project and committed with it. dp never uses it as proof of anything.
+        {draft.text.length.toLocaleString("en-US")} of {CONTEXT_MAX.toLocaleString("en-US")} characters. Saved in the project and committed with it. dP never uses it as proof of anything.
       </p>
       <FileRefs files={draft.files} onChange={(files) => change({ ...draft, files })} onOpenFile={v.onOpenFile} />
       {failed && <Refused failed={failed} onRetry={() => store()} />}
@@ -427,7 +427,7 @@ function Built({ built, cardLink }: { built: InterviewBuildResult; cardLink(card
       <p className="small">
         {plural(built.accepted, "item is", "items are")} accepted, because a person approved {built.accepted === 1 ? "it" : "them"} here.
         {built.pending > 0 &&
-          ` ${plural(built.pending, "item waits", "items wait")} for your look in the draft: approved with “Approve all of these”, but dp could not check ${built.pending === 1 ? "it" : "them"}.`}
+          ` ${plural(built.pending, "item waits", "items wait")} for your look in the draft: approved with “Approve all of these”, but dP could not check ${built.pending === 1 ? "it" : "them"}.`}
       </p>
       {fold(
         "held",
@@ -439,7 +439,7 @@ function Built({ built, cardLink }: { built: InterviewBuildResult; cardLink(card
         )),
         true,
       )}
-      {fold("unchecked", "Accepted, but dp could not check", built.unchecked)}
+      {fold("unchecked", "Accepted, but dP could not check", built.unchecked)}
       {fold(
         "unchanged",
         "In the model already",

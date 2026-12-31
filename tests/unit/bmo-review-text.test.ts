@@ -71,15 +71,15 @@ describe("what a row says", () => {
     expect(verdictWords(bmoRow({ verdict: "possibly-violated" }))).toBe("Possibly violated");
     expect(verdictWords(bmoRow({ verdict: null }))).toBe("No answer");
     expect(problemWords(bmoRow({ verdict: null, ok: false, problem: "No answer." }))).toBeNull();
-    expect(problemWords(bmoRow({ ok: false, problem: "No citation dp could check." }))).toBe("No citation dp could check.");
+    expect(problemWords(bmoRow({ ok: false, problem: "No citation dP could check." }))).toBe("No citation dP could check.");
     expect(problemWords(bmoRow())).toBeNull();
   });
 
-  it("names three findings of dp and counts the rest; where dp has no rule it says only that", () => {
+  it("names three findings of dP and counts the rest; where dP has no rule it says only that", () => {
     const found = (n: number) => Array.from({ length: n }, (_, i) => ({ title: `F${i + 1}` }) as Finding);
-    expect(dpOwn(bmoRow().dp)).toEqual({ text: "dp has no check for this.", titles: [], reasons: [] });
+    expect(dpOwn(bmoRow().dp)).toEqual({ text: "dP has no check for this.", titles: [], reasons: [] });
     const five = dpOwn({ state: "found", findings: found(4), more: 1, reasons: [], rules: [] });
-    expect(five.text).toBe("dp's own check: dp found something: 5 findings.");
+    expect(five.text).toBe("dP's own check: dP found something: 5 findings.");
     expect(five.titles).toEqual(["F1", "F2", "F3", "and 2 more"]);
     expect(dpOwn({ state: "found", findings: found(3), more: 0, reasons: [], rules: [] }).titles).toEqual(["F1", "F2", "F3"]);
   });
@@ -89,9 +89,9 @@ describe("what a row says", () => {
     expect(dpOwn({ state: "found", findings, outside: ["there"], more: 0, reasons: [], rules: [] }).titles).toEqual(["F here", "F there (about something outside this part)"]);
   });
 
-  it("says why dp could not look at everything", () => {
+  it("says why dP could not look at everything", () => {
     const own = dpOwn({ state: "not-checked", findings: [], more: 0, reasons: ["The code is not read here."], rules: [] });
-    expect(own).toEqual({ text: "dp's own check: dp could not check everything here.", titles: [], reasons: ["The code is not read here."] });
+    expect(own).toEqual({ text: "dP's own check: dP could not check everything here.", titles: [], reasons: ["The code is not read here."] });
   });
 
   it("counts by what was said; a verdict without a citation is not counted under its verdict", () => {
@@ -105,12 +105,12 @@ describe("what a row says", () => {
       bmoRow({ verdict: "present", ok: false }),
       bmoRow({ verdict: null, ok: false }),
     ];
-    expect(countsText(rows)).toBe("2 present or possible, 1 possibly violated, 1 not found, 1 holds, 1 can't tell, 1 without a citation dp could check, 1 no answer");
+    expect(countsText(rows)).toBe("2 present or possible, 1 possibly violated, 1 not found, 1 holds, 1 can't tell, 1 without a citation dP could check, 1 no answer");
     expect(countsText([bmoRow({ verdict: "holds" }), bmoRow({ verdict: "holds" })])).toBe("2 hold");
     expect(countsText([])).toBe("");
   });
 
-  it("shows no reason and no remedy that dp held back", () => {
+  it("shows no reason and no remedy that dP held back", () => {
     const row = bmoRow({ statements: [2, 0, 1], remedy: 1 });
     const answer = shown(statement(0, "A calls B."), statement(2, "B calls A."));
     expect(reasonsOf(row, answer).map((s) => s.text)).toEqual(["B calls A.", "A calls B."]);
@@ -138,15 +138,15 @@ describe("Use this answer", () => {
   });
 });
 
-describe("dp and BMO side by side", () => {
+describe("dP and BMO side by side", () => {
   it("says nothing where they agree or where one of them does not know", () => {
     expect(disagreement("found", "present")).toBeNull();
     expect(disagreement("clear", "holds")).toBeNull();
     expect(disagreement("found", "cannot-tell")).toBeNull();
     expect(disagreement("not-checked", "not-found")).toBeNull();
     expect(disagreement("none", "possible")).toBeNull();
-    expect(disagreement("clear", "possibly-violated")).toBe('dp\'s own check found nothing here; BMO says "Possibly violated".');
-    expect(disagreement("found", "holds")).toBe('dp\'s own check found something here; BMO says "Holds".');
+    expect(disagreement("clear", "possibly-violated")).toBe('dP\'s own check found nothing here; BMO says "Possibly violated".');
+    expect(disagreement("found", "holds")).toBe('dP\'s own check found something here; BMO says "Holds".');
   });
 });
 
@@ -170,7 +170,7 @@ describe("what goes on the checklist, into a comment and into an own answer", ()
     expect(taskText({ ...row, text: "Parts depend on each other in a loop.", remedy: undefined }, answer)).toBe("Parts depend on each other in a loop.");
   });
 
-  it("a suggested status is a question, with BMO's reason when dp shows it", () => {
+  it("a suggested status is a question, with BMO's reason when dP shows it", () => {
     const suggests = { ...row, status: "superseded" as const };
     expect(taskText(suggests, answer)).toBe("Not followed: One database each. BMO suggests: superseded? Give it one owner");
     expect(taskText(suggests, shown())).toBe("Not followed: One database each. BMO suggests: superseded?");
@@ -317,7 +317,7 @@ describe("the rows a started review asks about", () => {
   const statusOf = (id: string): DecisionStatus | undefined => (({ "0001": "accepted", "0002": "superseded" }) as Record<string, DecisionStatus>)[id];
   const list = (n: number) => Array.from({ length: n }, (_, i) => row("list", `p${i + 1}`));
 
-  it("can be dp's list, a note that is there and an accepted decision that is there, and nothing else", () => {
+  it("can be dP's list, a note that is there and an accepted decision that is there, and nothing else", () => {
     expect(askKind(row("list", "loop"), statusOf)).toBe("problems");
     expect(askKind(row("note", "trap"), statusOf)).toBe("problems");
     expect(askKind(row("note", "trap", { source: null }), statusOf)).toBeNull();

@@ -50,7 +50,7 @@ export function unmappedCode(projectRoot: string, idx: Index, closed?: (rel: str
   const cannot = (reason: string): void => void notRun.push({ rules: RULES, reason });
   const evidence = readEvidence(projectRoot);
   if (!evidence) {
-    cannot("There is no scan of the code that dp can read, so it does not know which source files no component maps.");
+    cannot("There is no scan of the code that dP can read, so it does not know which source files no component maps.");
     return { rules: RULES, found: [], notRun };
   }
   const { intake, errors } = readIntake(projectRoot);
@@ -59,7 +59,7 @@ export function unmappedCode(projectRoot: string, idx: Index, closed?: (rel: str
     return { rules: RULES, found: [], notRun };
   }
   if (evidence.limits.some((l) => l.kind === "max-files")) cannot("The scan stopped at its limit of files, so source files after that are not known.");
-  if (errors.length) cannot("The import's intake has problems, so dp cannot tell for sure which source files it closes.");
+  if (errors.length) cannot("The import's intake has problems, so dP cannot tell for sure which source files it closes.");
   let ignore: string[] = [];
   try {
     ignore = readState(projectRoot).ignore;

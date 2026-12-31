@@ -664,7 +664,7 @@ function KeyCodeInput({ field: f, value, onChange, pending, card, of, problems, 
       <div role="status">
         {!got && !failed && <p className="muted small">Looking at the files of {f.name}…</p>}
         {failed && <p className="small key-code-warn">No suggestions: {failed}</p>}
-        {got && got.hints.length === 0 && got.files.length === 0 && <p className="muted small">dp finds no file here that it may open.</p>}
+        {got && got.hints.length === 0 && got.files.length === 0 && <p className="muted small">dP finds no file here that it may open.</p>}
         {got?.cut && <p className="muted small">{got.cut}</p>}
       </div>
       {!full && hints.length > 0 && (

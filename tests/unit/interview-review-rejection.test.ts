@@ -173,7 +173,7 @@ describe("accepted after it was rejected", () => {
     expect(r.answers(asked)).toEqual(before);
   });
 
-  it("a package known in every scan: the answer dp gave for its system comes back with it", async () => {
+  it("a package known in every scan: the answer dP gave for its system comes back with it", async () => {
     const r = new Reviewed(new Walk(tmpDir(), REPO).begin());
     const [dep, foo] = [cardIds.package("npm", "libfoo"), cardIds.system("Foo")];
     r.w.say(cardIds.packages("."), "some", { items: { yes: ["npm:libfoo"], no: [] } }).say(dep, "system", { name: "Foo", remember: { yes: ["yes"], no: [] } });

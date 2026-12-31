@@ -117,7 +117,7 @@ describe("the words of code", () => {
   });
 });
 
-describe("tokenize, the words of dp's own find", () => {
+describe("tokenize, the words of dP's own find", () => {
   const STOP = new Set(STOPWORDS);
   /** As it was before its trim was made linear. */
   function old(text: string): string[] {
@@ -189,7 +189,7 @@ describe("the words of a question", () => {
     for (const q of ["parse, order", "parse the order", "parse\norder", "parse parseOrder"]) expect(pairs(q), q).toEqual([]);
   });
 
-  it("words of dp itself and of any code are weak", () => {
+  it("words of dP itself and of any code are weak", () => {
     expect(kinds("orders container file")).toMatchObject({ orders: "word", container: "weak", file: "weak" });
   });
 

@@ -12,7 +12,7 @@ Each decision has a table with the date, and what changed. The first row is the 
 
 **Terms.** "Moved to" means the content is now in another file and no longer a decision entry. "Out of scope" means it is kept in the private `local/` notes (git-ignored). "Planned" means it is in planned_features.md. "Dissolved" means a batch entry whose items went to the entries named. "Not built" marks decided work that is not built yet. Dates in the form "by 2026-11-20" are changes recorded in the text of 2026-11-20 without a date of their own.
 
-The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, PRO-24, COD-14, COD-15, COD-16, COD-17, MOD-19, MOD-20, REC-06, COD-18, COD-19, MOD-21, PRO-25, CAN-13, DRF-08, MOD-22, CAN-14, MOD-23 and COD-20 are at the end of the decision list (COD-14, of Wave 2b, got its section here on 2026-12-21, and REC-06, of Wave 3, on 2026-12-24).
+The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, PRO-24, COD-14, COD-15, COD-16, COD-17, MOD-19, MOD-20, REC-06, COD-18, COD-19, MOD-21, PRO-25, CAN-13, DRF-08, MOD-22, CAN-14, MOD-23, COD-20 and PRO-26 are at the end of the decision list (COD-14, of Wave 2b, got its section here on 2026-12-21, and REC-06, of Wave 3, on 2026-12-24).
 
 ## PRO-01 - Licence, user model and LLM default
 
@@ -1545,6 +1545,12 @@ The review questions of 2026-11-20 (D, N, Q and U numbers) were answered in the 
 | Date | Change |
 | ---- | ------ |
 | 2026-12-30 | Decided and built. The owner asked for a way to use their Claude subscription with BMO that is as simple as the other LLMs, and expects most people to choose it. Their answers: release it; Claude only answers, with no files and no tools; build it right after Wave 38c, as a change of its own. The rule for one person, the look and the question before anything is saved, and the record outside the project were added while building it. |
+
+## PRO-26 - The short name of the product is dP
+
+| Date | Change |
+| ---- | ------ |
+| 2026-12-30 | Decided and built, on the owner's word: "Whenever you are referring to designPerspectives as dp call it dP instead", for the app and the documents too, as a change of its own. Until then the app and the documents said "dp". |
 
 ## Old DEC numbers
 

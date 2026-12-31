@@ -1,7 +1,7 @@
 {
   "id": "api-application",
   "task": "antipattern-review",
-  "about": "One container with three problems of dp's list and one reference note: the failure behaviour of its outside call is missing, the single point of failure is noted as a risk, one component writes the database, and the components are named by their jobs.",
+  "about": "One container with three problems of dP's list and one reference note: the failure behaviour of its outside call is missing, the single point of failure is noted as a risk, one component writes the database, and the components are named by their jobs.",
   "selectors": {
     "element": "api-application",
     "entries": [

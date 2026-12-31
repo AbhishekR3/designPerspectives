@@ -240,7 +240,7 @@ describe("which lines can be cited", () => {
   const ref = (n: number): string => `${DIGEST_REF}orders:${n}`;
   const says = (r: string, quote?: string): string => citedAnswer([{ text: "The orders define `placeOrder`.", cites: [{ kind: "fact", ref: r, ...(quote === undefined ? {} : { quote }) }] }]);
 
-  it("those of what dp read in the code: not a line of the scan or of the model, nor the title, the summary or the map", async () => {
+  it("those of what dP read in the code: not a line of the scan or of the model, nor the title, the summary or the map", async () => {
     const project = place();
     project.edit((ws, sc) => ops.updateElement(ws, sc, "orders", { keyCode: [{ path: "src/api/orders/place.ts", name: "placeOrder" }] }));
     scan(project);
@@ -362,7 +362,7 @@ describe("which lines can be cited", () => {
     expect(block(await preview(env, ASK))).toContain("### From the map of the code, partly out of date");
   });
 
-  it("no line of one that dp could not check", async () => {
+  it("no line of one that dP could not check", async () => {
     const look: DigestLook = { own: ["orders"], near: [], map: false };
     const read = (await loadDigests(envOf(await placed()), look))!;
     const digests = { ...read, parts: new Map([["orders", { ...read.parts.get("orders")!, state: "not-checked" as const }]]) };
@@ -372,7 +372,7 @@ describe("which lines can be cited", () => {
     expect(head).not.toContain(words.CITE_A_LINE);
   });
 
-  it("nothing at all of one that is closed or that dp cannot read, not even that there is one", async () => {
+  it("nothing at all of one that is closed or that dP cannot read, not even that there is one", async () => {
     const project = await placed();
     writeIntake(project.root, { mustNotOpen: ["src/api/orders/**"] });
     fs.writeFileSync(recordFile(project.root, "kit"), "{");
@@ -638,7 +638,7 @@ describe("over the API", () => {
     expect(asked).toHaveBeenCalledTimes(1);
   });
 
-  it("a person whose role gets a list while dp looks at the digests gets no prompt", async () => {
+  it("a person whose role gets a list while dP looks at the digests gets no prompt", async () => {
     const project = await placed();
     const roles = (cannotSee: string[]): RoleDef[] => presetRoles().map((r) => (r.id === "viewer" ? { ...r, cannotSee } : r));
     saveRoles(project.root, roles([]), null);

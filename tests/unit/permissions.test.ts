@@ -55,7 +55,7 @@ describe("preset roles", () => {
       for (const preset of PRESETS) expect((preset.permissions as readonly string[]).includes(r)).toBe(false);
       expect((PROJECT_PERMISSIONS as readonly string[]).includes(r)).toBe(false);
       expect((PERMISSION_INFO.map((i) => i.name) as string[]).includes(r)).toBe(false);
-      expect(() => parseRoles({ roles: [{ id: "x", name: "X", permissions: ["open", r], defaultLens: "architect", cannotSee: [] }] }), r).toThrow(/later version of dp adds/);
+      expect(() => parseRoles({ roles: [{ id: "x", name: "X", permissions: ["open", r], defaultLens: "architect", cannotSee: [] }] }), r).toThrow(/later version of dP adds/);
     }
   });
   it("the presets, as engine roles, give exactly the rights the 0.6.0 roles had on the API", async () => {

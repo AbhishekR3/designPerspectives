@@ -168,7 +168,7 @@ describe("a text task by handoff", () => {
     await handoff(c, EXPLAIN);
     const r = await c.post("/api/bmo/handoff/result", { ...EXPLAIN, reply: "Sure! Here is my answer: the API is great." });
     expect(r.status).toBe(422);
-    expect(r.json().pasteBack).toMatch(/dp could not use your answer/);
+    expect(r.json().pasteBack).toMatch(/dP could not use your answer/);
   });
 
   it("the chat: the file holds one question and its earlier turns", async () => {
@@ -374,7 +374,7 @@ describe("dp bmo run with the backend handoff", () => {
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain("- The API Application serves the banking data. [model: api-application]");
     expect(r.stderr).toContain("BMO · handoff ·");
-    expect(r.stderr).toContain("dp reads the answer in architecture/import/handoff/bmo/");
+    expect(r.stderr).toContain("dP reads the answer in architecture/import/handoff/bmo/");
     expect(r.stderr).not.toContain("would be written");
     // Another prompt (another lens): refused.
     const other = dp(...args, "--lens", "engineer", "--read-result");

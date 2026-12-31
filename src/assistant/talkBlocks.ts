@@ -97,7 +97,7 @@ export function saidBlocks(talk: Pick<TalkSelector, "told" | "kept" | "asked" | 
         ? [
             {
               what: `${dropped} of BMO's earlier texts`,
-              reason: closed === "all" ? "not opened: dp cannot tell which files are closed, so it cannot tell what they name" : "not opened: they are, or may be, about code that is closed now",
+              reason: closed === "all" ? "not opened: dP cannot tell which files are closed, so it cannot tell what they name" : "not opened: they are, or may be, about code that is closed now",
               block: "bmo-earlier" as const,
             },
           ]

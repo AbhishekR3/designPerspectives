@@ -216,7 +216,7 @@ describe("a run through the server", () => {
     const pv = await ok(c.post("/api/bmo/preview", EXPLAIN));
     const big = await c.post("/api/bmo/run", { ...EXPLAIN, hash: pv.hash });
     expect(big.status).toBe(413);
-    expect(big.json().detail).toMatch(/printed more than \d+ bytes; dp stopped it/);
+    expect(big.json().detail).toMatch(/printed more than \d+ bytes; dP stopped it/);
     expect(await waitGone(Number(fs.readFileSync(pidFile, "utf-8")))).toBe(true);
 
     writeAcceptedSettings(dir, commandSettings(sleeper(pidFile)));
@@ -243,7 +243,7 @@ describe("a run through the server", () => {
     const pv2 = await ok(c.post("/api/bmo/preview", EXPLAIN));
     const missing = await c.post("/api/bmo/run", { ...EXPLAIN, hash: pv2.hash });
     expect(missing.status).toBe(502);
-    expect(missing.json().detail).toBe("dp could not start dp-no-such-program-w25b: not found.");
+    expect(missing.json().detail).toBe("dP could not start dp-no-such-program-w25b: not found.");
   });
 
   it("starts nothing with LLM use off, on a read-only server, or for an import task", async () => {
@@ -405,7 +405,7 @@ describe("Test for the command route", () => {
     writeAcceptedSettings(dir, commandSettings(fake("process.exit(2)")));
     expect(await ok(c.post("/api/bmo/test", {}))).toMatchObject({ route: "command", result: "refused" });
     writeAcceptedSettings(dir, commandSettings(["dp-no-such-program-w25b"]));
-    expect(await ok(c.post("/api/bmo/test", {}))).toMatchObject({ result: "unreachable", reason: "dp could not start dp-no-such-program-w25b: not found." });
+    expect(await ok(c.post("/api/bmo/test", {}))).toMatchObject({ result: "unreachable", reason: "dP could not start dp-no-such-program-w25b: not found." });
     writeAcceptedSettings(dir, commandSettings(sleeper(path.join(tmpDir(), "pid"))));
     expect(await ok(client(dir, { bmoCommand: { timeoutMs: 300 } }).post("/api/bmo/test", {}))).toMatchObject({ result: "unreachable" });
   });
@@ -438,7 +438,7 @@ describe("dp bmo with the backend command", () => {
     const st = dp("bmo", "status", dir);
     expect(st.stdout).toContain("route: command");
     expect(st.stdout).toContain(`command:     ${NODE} -e '`);
-    expect(st.stdout).toContain("dp runs this program with the prompt on its standard input; no shell.");
+    expect(st.stdout).toContain("dP runs this program with the prompt on its standard input; no shell.");
 
     const args = ["bmo", "run", "explain", dir, "--diagram", EXPLAIN.diagram];
     const pv = dp(...args);

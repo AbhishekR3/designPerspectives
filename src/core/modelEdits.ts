@@ -833,7 +833,7 @@ function changeCharacteristic(el: Element, sent: unknown, allowed: ReadonlySet<s
   const raw = getProps(el)[CHARS_KEY];
   const rows = getJson<unknown>(el, CHARS_KEY);
   if (raw && !rows.length && raw.replace(/\s/g, "") !== "[]")
-    throw new ModelError(`The ratings of "${el.name}" (${CHARS_KEY}) cannot be read, so dp will not write over them. Fix them in the model file first.`);
+    throw new ModelError(`The ratings of "${el.name}" (${CHARS_KEY}) cannot be read, so dP will not write over them. Fix them in the model file first.`);
   const at = rows.findIndex((r) => isRatingRow(r) && r.name === name);
   const found = rows[at];
   const stored = isRatingRow(found) ? found : undefined;
@@ -1006,7 +1006,7 @@ export function cleanKeyCode(value: unknown, existing: readonly KeyCodeEntry[], 
     if (typeof x.name === "string" && x.name.trim() !== "") {
       name = x.name.trim();
       if (name.length > KEY_CODE_NAME_MAX) throw new ModelError(`A key code name is at most ${KEY_CODE_NAME_MAX} characters.`);
-      if (!KEY_CODE_NAME_RE.test(name)) throw new ModelError(`"${name}" is not a name dp can find in code: use letters, digits, _ and $, joined by ".", "::" or "#".`);
+      if (!KEY_CODE_NAME_RE.test(name)) throw new ModelError(`"${name}" is not a name dP can find in code: use letters, digits, _ and $, joined by ".", "::" or "#".`);
     }
     const stored = existing.some((e) => e.path === rel && e.name === name);
     if (!stored) {
@@ -2133,7 +2133,7 @@ export function cleanContracts(items: unknown, stored: readonly unknown[] = []):
     if (typeof row.kind === "string" && !isContractKind(row.kind)) {
       const ref = readContract(row);
       if (ref && keptKeys.has(contractKey(ref))) continue; // kept below, with all it holds
-      throw new ModelError(`dp does not know a contract of the kind "${row.kind.slice(0, 60)}".`);
+      throw new ModelError(`dP does not know a contract of the kind "${row.kind.slice(0, 60)}".`);
     }
     const bad = contractProblem(row, it);
     if (bad) throw new ModelError(bad);
@@ -2424,7 +2424,7 @@ export function accessProblems(raw: string | null | undefined): string[] {
       if (x.mode !== want && !(want === "read" && noMode(x.mode))) {
         const has = noMode(x.mode) ? `no "mode"` : `the mode ${JSON.stringify(x.mode)}`;
         const reads = x.mode === "write" ? "reads as a write" : x.mode === "read" || noMode(x.mode) ? "reads as read-only" : "cannot read";
-        out.push(`${to} has the letters ${letters} but ${has}, which an older dp ${reads}. Set "mode" to "${want}".`);
+        out.push(`${to} has the letters ${letters} but ${has}, which an older dP ${reads}. Set "mode" to "${want}".`);
       }
     } else if (!noMode(x.mode) && x.mode !== "read" && x.mode !== "write") {
       out.push(`${to} has the mode ${JSON.stringify(x.mode)}; use "read" or "write", or letters in "ops".`);

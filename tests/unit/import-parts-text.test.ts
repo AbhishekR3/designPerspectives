@@ -60,7 +60,7 @@ describe("the Import page's parts", () => {
         { id: "c2:b", name: "b" },
       ]),
     ).toBe("Covers a, b");
-    expect(covering([])).toBe("Covers what belongs to nothing dp found, such as a README.");
+    expect(covering([])).toBe("Covers what belongs to nothing dP found, such as a README.");
     expect(covering([], "answered")).toBe("Covers nothing that the scan finds now. Its answer counts.");
     expect(covering(undefined)).toBeNull();
   });

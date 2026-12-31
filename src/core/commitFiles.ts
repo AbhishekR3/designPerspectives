@@ -165,7 +165,7 @@ export function folderChanges(place: GitPlace, head: string | null): FolderChang
   const list = listed(place);
   const main = `${place.prefix}${WORKSPACE_FILE}`;
   if (!tree.has(main) && !list.has(main) && fs.existsSync(path.join(place.top, main))) {
-    return refuse("ignored", "Git ignores the model folder here (a .gitignore says so), so there is nothing dp could commit. Take architecture/ out of the .gitignore first.");
+    return refuse("ignored", "Git ignores the model folder here (a .gitignore says so), so there is nothing dP could commit. Take architecture/ out of the .gitignore first.");
   }
   if ([...list.values()].includes("M")) return refuse("in-progress", "Some files in architecture/ still have conflicts from a merge. Solve them with git, then commit.");
   const paths = new Set([...tree.keys(), ...list.keys()]);
@@ -214,7 +214,7 @@ export function folderChanges(place: GitPlace, head: string | null): FolderChang
       if (hit?.stamp === stamp) ids = hit.ids;
       else {
         bytes += Number(st.size);
-        if (bytes > HASH_BYTES_MAX) return refuse("too-large", "The model folder holds more than 1 GB of files that dp has not looked at yet. Commit with git.");
+        if (bytes > HASH_BYTES_MAX) return refuse("too-large", "The model folder holds more than 1 GB of files that dP has not looked at yet. Commit with git.");
         ids = fileIds(algo, at);
         known.delete(at);
         if (Date.now() - Number(st.ctimeMs) > SETTLED_MS) known.set(at, { stamp, ids });

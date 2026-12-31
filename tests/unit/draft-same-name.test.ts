@@ -24,9 +24,9 @@ beforeEach(() => {
 
 const AUDITOR = [element("person", "Auditor")];
 
-describe("a draft that another dp took away, made again under its name", () => {
+describe("a draft that another dP took away, made again under its name", () => {
   it.each([
-    ["another dp discarded it", async (dir: string, id: string) => void (await ok(new Client(dir).delete(`/api/drafts/${id}`)))],
+    ["another dP discarded it", async (dir: string, id: string) => void (await ok(new Client(dir).delete(`/api/drafts/${id}`)))],
     ["somebody deleted its folder", async (dir: string, id: string) => fs.rmSync(path.join(dir, "architecture/drafts", id), { recursive: true })],
   ])("%s: the new one is main as it is, and has nothing to undo", async (_what, takeAway) => {
     const at = place();
@@ -77,7 +77,7 @@ describe("where there can be no lock, because .dp is a link", () => {
     return { mine: new Drafts(main), theirs: new Drafts(new Project(main.root)), dir, textOf };
   };
 
-  it("two dp programs that make a draft at the same time both get theirs, whole", () => {
+  it("two dP programs that make a draft at the same time both get theirs, whole", () => {
     const { mine, theirs, dir, textOf } = world();
     vi.spyOn(console, "error").mockImplementation(() => {});
     const id = mine.createAnd("Mine", "", "Ann", null, (id) => {
@@ -90,7 +90,7 @@ describe("where there can be no lock, because .dp is a link", () => {
     for (const of of ["mine", "theirs"]) expect(fs.readdirSync(path.join(dir, of)).sort(), of).toEqual(["base", "decisions", "designperspectives.json", "draft.json", "workspace.json"]);
   });
 
-  it("what a stopped dp left stays, in no list, and dp says so in its log", () => {
+  it("what a stopped dP left stays, in no list, and dP says so in its log", () => {
     const { mine, dir } = world();
     const left = path.join(dir, hiddenName("half", "new"));
     fs.mkdirSync(left, { recursive: true });
@@ -98,6 +98,6 @@ describe("where there can be no lock, because .dp is a link", () => {
     expect(mine.create("Mine", "", "Ann")).toBe("mine");
     expect(fs.existsSync(left)).toBe(true);
     expect(mine.list().map((d) => d.id)).toEqual(["mine"]);
-    expect(log.mock.calls.flat().join(" ")).toContain("Could not delete what a stopped dp left");
+    expect(log.mock.calls.flat().join(" ")).toContain("Could not delete what a stopped dP left");
   });
 });

@@ -78,7 +78,7 @@ describe("the preview's masked items", () => {
     expect(keys).toEqual([...keys].sort());
   });
 
-  it("dp's own text is listed by its pack item: a note's secret is `note:<id>`", async () => {
+  it("dP's own text is listed by its pack item: a note's secret is `note:<id>`", async () => {
     const dir = planted();
     const c = client(dir, { bmoBackend: fakeBackend({}) });
     await ok(c.patch("/api/elements/sign-in-controller", { notes: `Ops note\nAPI_KEY=${V1}` }));
@@ -393,7 +393,7 @@ describe("Test per route", () => {
     fs.writeFileSync(result, "{");
     expect((await c.post("/api/bmo/handoff/result", ASK)).status).toBe(422);
     const bad = await ok(c.post("/api/bmo/test", { route: "handoff" }));
-    expect(bad).toMatchObject({ result: "refused", reason: expect.stringMatching(/^dp read the answer in result\.json and could not use it\./) });
+    expect(bad).toMatchObject({ result: "refused", reason: expect.stringMatching(/^dP read the answer in result\.json and could not use it\./) });
     fs.writeFileSync(result, ANSWER);
     expect((await ok(c.post("/api/bmo/test", { route: "handoff" }))).result).toBe("works");
     const past = new Date(Date.now() - 60_000);

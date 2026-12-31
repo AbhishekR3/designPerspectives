@@ -243,7 +243,7 @@ export function checkOut(out: string, root: string, codeRoot: string): string {
   if (!out.trim()) throw new ExportRefused("--out needs a folder.");
   const now = lookAt(path.resolve(out));
   if (namesPage(out) && (!now || now.isFile()))
-    throw new ExportRefused(`--out ${out} names a file, and without --single-file dp writes a folder. Add --single-file to write one file, or name a folder.`);
+    throw new ExportRefused(`--out ${out} names a file, and without --single-file dP writes a folder. Add --single-file to write one file, or name a folder.`);
   const { real, there } = outPlace(out, root, codeRoot, "folder");
   if (there && hasContent(real) && !isEarlierExport(real)) {
     throw new ExportRefused(`--out ${out} is not empty and does not hold an earlier export: choose an empty or new folder.`);

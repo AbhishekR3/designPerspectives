@@ -233,7 +233,7 @@ export function HandoffPanel({ request, label, disabled, onDraft, idPrefix }: { 
   };
   return (
     <div className="handoff" data-testid={t("handoff")}>
-      <p className="muted small">BMO writes the prompt and the files your coding agent needs. Nothing is sent anywhere by dp.</p>
+      <p className="muted small">BMO writes the prompt and the files your coding agent needs. Nothing is sent anywhere by dP.</p>
       <div className="row">
         <button onClick={() => void write()} disabled={disabled || busy !== null} aria-busy={busy === "write"} data-testid={t("handoff-write")}>
           {label}

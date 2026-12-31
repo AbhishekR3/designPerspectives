@@ -88,7 +88,7 @@ describe("the change a request brings", () => {
   it("a sentence that only looks like it holds a secret is refused with the way out: other words, and those are taken", () => {
     const reply = (text: string) => parse({ do: "reply", turn: 1, question: 1, reply: { text } });
     const said = refusal(ModelError, () => reply("Password: every customer sets their own, at least 12 characters."));
-    expect(said).toContain('If there is none in it, other words help: dp takes what stands after a word like "password:" for a value.');
+    expect(said).toContain('If there is none in it, other words help: dP takes what stands after a word like "password:" for a value.');
     expect(said).not.toContain("customer");
     expect(reply("Every customer sets their own password, at least 12 characters.")).toMatchObject({ do: "reply" });
   });
@@ -238,7 +238,7 @@ describe("a talk that is changed", () => {
     const before = structuredClone(t.held);
     expect(refusal(ModelError, () => reply(2, { choice: "now" }))).toMatch(/^This is not one of the answers that BMO offered/);
     expect(refusal(ModelError, () => reply(1, { choice: "Now" }))).toMatch(/^This is not one of the answers/);
-    expect(refusal(ModelError, () => reply(3, { text: "x" }))).toMatch(/^dp held this question back/);
+    expect(refusal(ModelError, () => reply(3, { text: "x" }))).toMatch(/^dP held this question back/);
     expect(refusal(NotFound, () => reply(4, { text: "x" }))).toBe("There is no question 4 in this answer of BMO's.");
     expect(refusal(NotFound, () => reply(1, { text: "x" }, 2))).toBe("There is no answer 2 of BMO's in your talk.");
     expect(t.held).toEqual(before); // nothing that was refused changed anything

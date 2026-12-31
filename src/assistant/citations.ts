@@ -447,17 +447,17 @@ export function checkCite(c: BmoCite, idx: CiteIndex, opts: VerifyOptions): BmoC
       return checkAttachment(c, idx.attachments);
     case "answer":
       if (idx.answers) return checkAnswer(c, idx.answers);
-      return bad(c, "not a kind of cite dp knows");
+      return bad(c, "not a kind of cite dP knows");
     case "call":
       if (idx.call) return checkCall(c, idx.call);
-      return bad(c, "not a kind of cite dp knows");
+      return bad(c, "not a kind of cite dP knows");
     case "doc":
       if (idx.help) return checkHelp(c, idx.help);
       return checkFile(c, idx);
     case "file":
       return checkFile(c, idx);
     default:
-      return bad(c, "not a kind of cite dp knows");
+      return bad(c, "not a kind of cite dP knows");
   }
 }
 

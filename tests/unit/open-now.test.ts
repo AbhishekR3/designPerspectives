@@ -20,7 +20,7 @@ function names(files: string[], ignore: string[] = []) {
 }
 
 describe("a text that names a path which is closed now", () => {
-  it("is one with a dot path that dp does not open, whether the code shows it or not", () => {
+  it("is one with a dot path that dP does not open, whether the code shows it or not", () => {
     const { closed } = names([".circleci/config.yml", ".github/workflows/ci.yml", ".tool-versions", ".yarn/releases/yarn.cjs", ".env", "src/app.ts"]);
     for (const text of ["See .circleci/config.yml.", "(.circleci/old.yml)", "It reads `.tool-versions`", "the folder .circleci/", "the values of .env", ".yarn/releases/yarn.cjs"])
       expect(closed(text), text).toBe(true);

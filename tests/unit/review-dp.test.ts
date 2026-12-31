@@ -54,7 +54,7 @@ const targetsOf = (c: DesignReviewCheck): string[] => c.findings.map((f) => (f.t
 
 // ------------------------------------------------------------------ the states
 
-describe("what dp says about a rule", () => {
+describe("what dP says about a rule", () => {
   it("found, with the finding; nothing found, where it looked at everything", () => {
     const found = dpSaysOf(LOOP, ofRule(CYCLE));
     expect(found).toMatchObject({ state: "found", more: 0, reasons: [] });
@@ -82,7 +82,7 @@ describe("what dp says about a rule", () => {
     expect(rulesOf("connection/missing-end")).toEqual([{ id: "connection/missing-end", state: "on" }]);
   });
 
-  it("a rule the project switched off stays off: dp does not look, also where its preset is on", () => {
+  it("a rule the project switched off stays off: dP does not look, also where its preset is on", () => {
     const off: RulesChange = { overrides: { [CYCLE]: { off: true } } };
     for (const own of [rulesAfter(off), rulesAfter({ presets: { structure: true }, ...off })]) {
       expect(dpSaysOf(LOOP, ofRule(CYCLE), { own })).toEqual({ state: "switched-off", findings: [], more: 0, reasons: [], rules: [{ id: CYCLE, state: "switched-off" }] });
@@ -112,13 +112,13 @@ describe("what dp says about a rule", () => {
     expect([found.state, found.findings[0]?.severity, found.rules]).toEqual(["found", "error", [{ id: chatty, state: "review-only" }]]);
   });
 
-  it("not checked, with every reason, where dp could not look at everything; found is found, and says the same", () => {
+  it("not checked, with every reason, where dP could not look at everything; found is found, and says the same", () => {
     // A line with no technology that carries sensitive data: nobody can tell whether it is encrypted.
     const db = store("db", "database", [{ name: "cards", kind: "table", sensitive: true }]);
     const rule = ofRule("security/unencrypted-sensitive");
     const silent: Parts = { containers: [...boxes("api"), db], lines: [line("api", "db", { cards: "R" })] };
     const said = dpSaysOf(silent, rule);
-    expect([said.state, said.findings, said.reasons]).toEqual(["not-checked", [], [expect.stringContaining("names no technology, so dp cannot tell whether it encrypts it")]]);
+    expect([said.state, said.findings, said.reasons]).toEqual(["not-checked", [], [expect.stringContaining("names no technology, so dP cannot tell whether it encrypts it")]]);
     const both = dpSaysOf({ ...silent, containers: [...boxes("api", "job"), db], lines: [...(silent.lines ?? []), line("job", "db", { cards: "R" }, { technology: "HTTP" })] }, rule);
     expect([both.state, both.findings.length, both.reasons]).toEqual(["found", 1, said.reasons]);
     // The reasons are those of the row's own rules, not of others in the same review.
@@ -127,7 +127,7 @@ describe("what dp says about a rule", () => {
   });
 });
 
-describe("what dp says about a row with no rule, or with several", () => {
+describe("what dP says about a row with no rule, or with several", () => {
   it("has no check for a problem of the list without a rule, for a note that names none or is gone, and for a source it does not know", () => {
     const none = { state: "none", findings: [], more: 0, reasons: [], rules: [] };
     const rows: From[] = [
@@ -268,10 +268,10 @@ describe("in the scope of a review", () => {
     expect([whole.state, whole.findings.length, whole.reasons]).toEqual(["found", 1, []]);
     for (const id of ["db", "x0", "shop"]) expect([id, from(id).state, from(id).findings.length]).toEqual([id, "found", 1]);
     // The last person goes through X24, and nobody through FAR: dp cannot tell the two apart, and says so.
-    for (const id of [LAST, "far"]) expect([id, from(id)]).toEqual([id, { state: "not-checked", findings: [], more: 0, reasons: ['dp could not tell for "DB".'], rules: whole.rules }]);
+    for (const id of [LAST, "far"]) expect([id, from(id)]).toEqual([id, { state: "not-checked", findings: [], more: 0, reasons: ['dP could not tell for "DB".'], rules: whole.rules }]);
     // Also once somebody said why it is fine: a person still goes through X24.
     const known = acknowledged(ws, whole.findings);
-    expect([from("x0", known).state, from(LAST, known).state, from(LAST, known).reasons]).toEqual(["acknowledged", "not-checked", ['dp could not tell for "DB".']]);
+    expect([from("x0", known).state, from(LAST, known).state, from(LAST, known).reasons]).toEqual(["acknowledged", "not-checked", ['dP could not tell for "DB".']]);
   });
 
   it("a finding about the project that names nothing is so for every part; one that names something, only for that", () => {
@@ -310,7 +310,7 @@ describe("in the scope of a review", () => {
       lines: [line("api", "ledger", { entries: "C" })],
     };
     const row = ofRule("data/several-writers");
-    const unsure = 'dp could not tell for "LEDGER".';
+    const unsure = 'dP could not tell for "LEDGER".';
     const says_ = (scope: ObjectTarget) => dpSaysOf(parts, row, { scope });
     expect(says_(PROJECT)).toMatchObject({ state: "not-checked", findings: [], reasons: [unsure] });
     for (const id of ["ledger", "bank"]) expect(says_(at(id)), `in the scope: ${id}`).toMatchObject({ state: "not-checked", reasons: [unsure] });
@@ -318,7 +318,7 @@ describe("in the scope of a review", () => {
     expect(says_(at("far")), "elsewhere").toMatchObject({ state: "clear", reasons: [] });
   });
 
-  it("a scope that is gone, or of a kind a later dp reviews, is not checked and says why; what needs no scope is said as before", () => {
+  it("a scope that is gone, or of a kind a later dP reviews, is not checked and says why; what needs no scope is said as before", () => {
     const off = rulesAfter({ overrides: { labels: { off: true } } });
     const [finding] = dpSaysOf(LOOP, ofRule(CYCLE)).findings;
     const rows = [ofRule(CYCLE), ofFinding(finding!), { type: "list", id: "no-owner" }, ofRule("labels")];
@@ -332,7 +332,7 @@ describe("in the scope of a review", () => {
 
 // ------------------------------------------------------------------ the row of a finding
 
-describe("what dp says about a finding a row was made from", () => {
+describe("what dP says about a finding a row was made from", () => {
   const base = model(LOOP);
   const loop = dpSaysOf(base, ofRule(CYCLE)).findings[0]!;
 
@@ -361,7 +361,7 @@ describe("what dp says about a finding a row was made from", () => {
     expect(dpSaysOf(base, ofFinding(loop), { own })).toMatchObject({ state: "switched-off", findings: [] });
   });
 
-  it("not checked, never gone, where dp cannot tell any more", () => {
+  it("not checked, never gone, where dP cannot tell any more", () => {
     const db = store("db", "database", ["orders"]);
     const rule = "data/shared-database";
     const parts: Parts = { containers: [...boxes("api", "job"), db], lines: [line("api", "db", { orders: "C" }), line("job", "db", { orders: "U" })] };
@@ -370,7 +370,7 @@ describe("what dp says about a finding a row was made from", () => {
     const later: Parts = { ...parts, systems: [box("crm", {}, { containers: boxes("core") })], lines: [line("api", "db", { orders: "C" }), line("crm", "db", { orders: "U" })] };
     const said = dpSaysOf(later, ofFinding(shared));
     expect([said.state, said.findings]).toEqual(["not-checked", []]);
-    expect(said.reasons[0]).toBe('dp could not tell whether this is still so for "DB".');
+    expect(said.reasons[0]).toBe('dP could not tell whether this is still so for "DB".');
   });
 });
 

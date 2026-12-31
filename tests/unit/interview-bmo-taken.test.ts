@@ -58,7 +58,7 @@ describe("a text of a card", () => {
     for (const text of ["Our bank.", `${SAID} Always.`, "Keeps the errors.", "Books money at"]) expect(gave(w, stripe, "yes", { description: text }).taken, text).toBeUndefined();
   });
 
-  it("is dp's when dp says the same, also when BMO suggests it and the page says it filled it in", () => {
+  it("is dP's when dP says the same, also when BMO suggests it and the page says it filled it in", () => {
     const w = start(says(stripe, "description", DP));
     expect(gave(w, stripe, "yes", { description: DP }, { filled: ["description"] }).taken).toEqual({ description: "scan" });
   });

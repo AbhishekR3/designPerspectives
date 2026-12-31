@@ -35,7 +35,7 @@ describe("parts typed inside a program of one file", () => {
     const w = inside(ONE);
     expect(w.find(WIRING)).toBeUndefined();
     typedInto(w);
-    expect(w.card(WIRING)).toMatchObject({ state: "open", question: "dp found no line between the parts of app. Which of them call each other?" });
+    expect(w.card(WIRING)).toMatchObject({ state: "open", question: "dP found no line between the parts of app. Which of them call each other?" });
     expect(optionsIn(w.card(WIRING), "some.rows")).toEqual([]);
     expect(offered(w, WIRING, "from")).toEqual([
       [PRINTER, "Printer"],
@@ -114,7 +114,7 @@ describe("parts typed inside a program of one file", () => {
     const asked = w.card(WIRING).question;
     w.edit((ws) => void createRelationship(ws, { sourceId: w.element("Reader").id, destinationId: w.element("Sums").id, description: "Calls" }));
     // The floor can still take the question, but dp does not say that it found none.
-    expect([asked.startsWith("dp found no line"), w.find(WIRING)?.question.startsWith("dp found no line") ?? false]).toEqual([true, false]);
+    expect([asked.startsWith("dP found no line"), w.find(WIRING)?.question.startsWith("dP found no line") ?? false]).toEqual([true, false]);
   });
 
   function typedInto(w: Walk): void {
@@ -143,7 +143,7 @@ describe("files ticked as parts", () => {
     ]);
     expect(lines[0]!.saw).toEqual([{ text: expect.stringContaining("orders in main"), path: "app/main.ts", line: 1 }]);
     // dp has a line to offer, so it does not say that it found none.
-    expect(w.find("c3:ask:app:wiring")?.question.startsWith("dp found no line") ?? false).toBe(false);
+    expect(w.find("c3:ask:app:wiring")?.question.startsWith("dP found no line") ?? false).toBe(false);
     w.approve("c3:app");
     const { held, draftId } = w.build("c3:app");
     expect(held).toEqual([]);
@@ -161,7 +161,7 @@ describe("files ticked as parts", () => {
 
   it("that lead nowhere are connected by hand, and offered in every later list", () => {
     const w = inside(FLAT, ["app"]).say(FILES, "some", { files: ticks(["app/log.ts", "app/pay.ts"]) });
-    expect(w.card(WIRING).question).toMatch(/^dp found no line between the parts of app/);
+    expect(w.card(WIRING).question).toMatch(/^dP found no line between the parts of app/);
     const pair = [`card:${inFlat("log.ts")}`, `card:${inFlat("pay.ts")}`];
     expect(offered(w, WIRING, "from").map(([id]) => id)).toEqual(pair);
     expect(offered(w, WIRING, "to").map(([id]) => id)).toEqual(pair);
@@ -222,8 +222,8 @@ describe("which parts talk to each other", () => {
     expect(w.ids("c2").filter((id) => !before.includes(id))).toEqual([CALLS]);
     expect(before.filter((id) => !w.ids("c2").includes(id))).toEqual([]);
     expect(w.card(CALLS)).toMatchObject({
-      question: "dp found no line between the parts. Which of them talk to each other, or to an outside system that dp did not ask about?",
-      why: expect.stringContaining("dp reads packages"),
+      question: "dP found no line between the parts. Which of them talk to each other, or to an outside system that dP did not ask about?",
+      why: expect.stringContaining("dP reads packages"),
     });
     expect(offered(w, CALLS, "from")).toEqual([
       ["card:c2:server", "server"],
@@ -231,17 +231,17 @@ describe("which parts talk to each other", () => {
     ]);
     w.say(CALLS, "some", rows(row("card:c2:folder:ui", "card:c2:server", "Asks for the orders")));
     // The question is the same after its own answer.
-    expect(w.card(CALLS)).toMatchObject({ state: "answered", question: expect.stringContaining("dp found no line") });
+    expect(w.card(CALLS)).toMatchObject({ state: "answered", question: expect.stringContaining("dP found no line") });
     w.bring("c2");
     expect(w.lines()).toEqual(["Web page -> server: Asks for the orders"]);
   });
 
-  it("does not say that dp found no line where it asks about one", () => {
+  it("does not say that dP found no line where it asks about one", () => {
     const parts = [service("api", 1, { folder: "api" }), service("web", 2, { folder: "web" }), files("api/a.ts", "web/a.ts")];
     const linked = { composeLinks: [{ path: "compose.yml", line: 3, from: "web", to: "api", by: "env" as const, variable: "API_URL", scheme: "http" }] };
     const shop = { model: modelOf(system("shop", { name: "Shop" })) };
-    expect(new Interview(parts, shop).card(CALLS).question).toMatch(/^dp found no line/);
-    expect(new Interview([...parts, linked], shop).card(CALLS).question).toBe("Which parts talk to each other, or to an outside system, that dp did not ask about?");
+    expect(new Interview(parts, shop).card(CALLS).question).toMatch(/^dP found no line/);
+    expect(new Interview([...parts, linked], shop).card(CALLS).question).toBe("Which parts talk to each other, or to an outside system, that dP did not ask about?");
   });
 
   it("offers a part and a store that were typed, and a store says who uses it by the same name", () => {

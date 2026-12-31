@@ -164,7 +164,7 @@ export function removeFiles(dir: string, names: readonly string[]): void {
 const LEVELS = [".dp", FOLDER];
 const BUILT_FILE = "built.json";
 const BUILT_MAX_BYTES = 4_000_000;
-const KEY_WORDS: KeyWords = { not: "dp keeps no record of the digests it built", gone: "the digests are then to be built again" };
+const KEY_WORDS: KeyWords = { not: "dP keeps no record of the digests it built", gone: "the digests are then to be built again" };
 /** The project is a part of it: the record of a project that was copied says nothing of what was built from the code of the copy. */
 const purpose = (root: string): string => ["dp-digests", "1", realLoose(root)].join("\u0000");
 

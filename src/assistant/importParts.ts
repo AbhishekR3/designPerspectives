@@ -629,7 +629,7 @@ const orNone = (lines: string[]): string[] => (lines.length ? lines : ["(none)"]
 function coversText(part: PartSelector, covers: readonly Covered[]): string {
   return (
     [
-      `dp wrote this block. This level is asked in ${part.of} parts, each with the material of its own candidates. This is part ${part.index} of ${part.of}.`,
+      `dP wrote this block. This level is asked in ${part.of} parts, each with the material of its own candidates. This is part ${part.index} of ${part.of}.`,
       "It covers these candidates of the scan:",
       ...orNone(covers.map(listed)),
       ...(part.rest ? ["The material also holds what belongs to no candidate, such as a README or a configuration file at the top."] : []),
@@ -662,7 +662,7 @@ export function importPart(u: ImportUnits, part: PartSelector, covers: Covered[]
     covers: coversText(part, covers),
     others:
       [
-        "dp wrote this block. It says what the other parts of this level have.",
+        "dP wrote this block. It says what the other parts of this level have.",
         "Objects that the parts before this one proposed; they exist already:",
         ...orNone(objects.map((o) => `- ${o.type} ${JSON.stringify(oneLine(o.name))} (${o.id})`)),
         "Candidates of the other parts with no object yet; name one by the ID in brackets when it is an end of a relationship:",
@@ -829,7 +829,7 @@ export function withoutClosedPaths(
     return [r.source, r.target, r.via].some((e) => e !== undefined && left.has(e)) || (emptied(r, now) && !(r.id !== undefined && onMain(r.id, r))) ? [] : [now];
   });
   if (!gone.size) return { file, warnings: [] };
-  const message = `The answer names ${plural(gone.size, "file or folder", "files or folders")} that dp may not open for BMO. dp leaves out ${gone.size === 1 ? "that one" : "those"}, and what stands only there.`;
+  const message = `The answer names ${plural(gone.size, "file or folder", "files or folders")} that dP may not open for BMO. dP leaves out ${gone.size === 1 ? "that one" : "those"}, and what stands only there.`;
   return { file: { ...file, objects, relationships }, warnings: [{ pointer: "", message }] };
 }
 

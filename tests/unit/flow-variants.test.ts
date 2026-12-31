@@ -36,7 +36,7 @@ async function withFlow(): Promise<{ s: Shop; c: Client; key: string }> {
   await ok(c.post(`/api/diagrams/${key}/attachments`, { add: [{ local: "~/specs/checkout.pdf" }] }));
   rewrite(s.dir, (ws) => {
     const v = ws.views.dynamicViews.find((x) => x.key === key)!;
-    v.properties = { ...(v.properties ?? {}), "dp.future": "from a newer dp", "custom.keep": "not dp's" };
+    v.properties = { ...(v.properties ?? {}), "dp.future": "from a newer dP", "custom.keep": "not dP's" };
   });
   return { s, c: client(s.dir), key };
 }
@@ -88,7 +88,7 @@ describe("making a variant", () => {
     expect(sidecarOf(s.dir).layouts[key].lineShape).toBe("straight");
   });
 
-  it("does not copy sticky notes, attached files, or other dp.* keys, and keeps keys that are not dp's", async () => {
+  it("does not copy sticky notes, attached files, or other dp.* keys, and keeps keys that are not dP's", async () => {
     const { s, c, key } = await withFlow();
     const r = await ok(c.post(`/api/flows/${key}/variants`, { label: "B" }));
     const source = viewOf(s.dir, key)!;

@@ -58,17 +58,17 @@ async function askFromForm(page: Page): Promise<void> {
 
 const sheetRow = (page: Page, key: string) => page.locator(`[data-testid="bmo-review-row"][data-from="list:${key}"]`);
 
-test("asking from the form shows each row beside dp's own word, and keeps nothing on the checklist", async ({ page, server }) => {
+test("asking from the form shows each row beside dP's own word, and keeps nothing on the checklist", async ({ page, server }) => {
   await askFromForm(page);
   await expect(page.getByTestId("bmo-review-about")).toHaveText("About API Application, main model");
   await expect(page.getByTestId("bmo-review-saved")).toHaveText("Not saved anywhere: copy it or add single rows.");
-  await expect(page.getByTestId("bmo-review-counts")).toHaveText("1 present or possible, 1 not found, 1 without a citation dp could check, 9 no answer");
+  await expect(page.getByTestId("bmo-review-counts")).toHaveText("1 present or possible, 1 not found, 1 without a citation dP could check, 9 no answer");
   await expect(sheetRow(page, "chatty-pair").getByTestId("bmo-review-verdict")).toHaveText("BMO says: Present");
-  await expect(sheetRow(page, "chatty-pair").getByTestId("bmo-review-dp")).toContainText("dp's own check: dp looked and found nothing.");
-  await expect(sheetRow(page, "chatty-pair").getByTestId("bmo-review-apart")).toHaveText('dp\'s own check found nothing here; BMO says "Present".');
+  await expect(sheetRow(page, "chatty-pair").getByTestId("bmo-review-dp")).toContainText("dP's own check: dP looked and found nothing.");
+  await expect(sheetRow(page, "chatty-pair").getByTestId("bmo-review-apart")).toHaveText('dP\'s own check found nothing here; BMO says "Present".');
   await expect(sheetRow(page, "chatty-pair").getByTestId("bmo-review-remedy")).toContainText("Give the data one owner");
   await expect(sheetRow(page, "loop").getByTestId("bmo-review-apart")).toContainText("which is acknowledged");
-  await expect(sheetRow(page, "shared-store").getByTestId("bmo-review-problem")).toHaveText("No citation dp could check.");
+  await expect(sheetRow(page, "shared-store").getByTestId("bmo-review-problem")).toHaveText("No citation dP could check.");
   await expect(sheetRow(page, "shared-store").getByTestId("bmo-review-add")).toHaveCount(0);
   await expect(sheetRow(page, "no-owner").getByTestId("bmo-review-verdict")).toHaveText("BMO says: No answer");
   expect(((await api(server, "/checklist")) as ChecklistResponse).items.filter((i) => i.review)).toEqual([]);

@@ -51,7 +51,7 @@ const isMissing = (e: unknown): boolean => (e as NodeJS.ErrnoException).code ===
 // ------------------------------------------------------------------ the list's file
 
 /** Says that the list's file is not used, and why. */
-export const cannotUse = (list: HereList, why: string): string => `${relOf(list)} cannot be used (${why}), so dp ignores it. Save the list here to replace it.`;
+export const cannotUse = (list: HereList, why: string): string => `${relOf(list)} cannot be used (${why}), so dP ignores it. Save the list here to replace it.`;
 
 /** The list's file: its entries as they are written (the caller checks each) and its bytes; null when there is no file; `problem` when it cannot be used. */
 export function readListFile(projectRoot: string, list: HereList): { added: unknown[]; bytes: Buffer } | { problem: string } | null {
@@ -98,7 +98,7 @@ function writeListFile(projectRoot: string, list: HereList, text: string): void 
   const file = listPath(projectRoot, list);
   try {
     const f = fs.lstatSync(file);
-    if (f.isSymbolicLink() || !f.isFile()) throw new ModelError(`${relOf(list)} is a link or a folder; dp does not write through it.`);
+    if (f.isSymbolicLink() || !f.isFile()) throw new ModelError(`${relOf(list)} is a link or a folder; dP does not write through it.`);
   } catch (e) {
     if (!isMissing(e)) throw e;
   }

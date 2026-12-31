@@ -202,7 +202,7 @@ function hitName({ kind, id, title }: BmoFindHit, state: AppState, elements: Rea
     case "reference":
       return `Reference note ${withName(id, title)}`;
     case "doc":
-      return `Help of dp: ${title}`;
+      return `Help of dP: ${title}`;
     case "comment":
       return `Comment: ${title}`;
     case "decision":
@@ -314,15 +314,15 @@ function stepOf(item: PlanItem): Entry {
 
 /** What dp does with the planned code edits of a draft (`Drafts.codeConflicts`): an apply writes each, and is refused when a file is neither what the edit was made from nor what it makes. */
 const FILE_EDITS =
-  "A person wrote these edits into the draft. dp writes them into the code folder when a person applies the draft, so do not make them yourself, and leave these files as they are until then. When one of them is neither as it was when the edit was planned nor as the edit makes it, dp refuses to apply the draft with its code edits. Their text is not here: ask the person when your code depends on it.";
+  "A person wrote these edits into the draft. dP writes them into the code folder when a person applies the draft, so do not make them yourself, and leave these files as they are until then. When one of them is neither as it was when the edit was planned nor as the edit makes it, dP refuses to apply the draft with its code edits. Their text is not here: ask the person when your code depends on it.";
 
 /** Whether a "Connect" step is done dp sees by an import alone (`evaluate` in core/codingPlan.ts), and the plan does not say of a step what kind of call it is. */
 const ONLY_IMPORTS =
-  'For a step "Connect" dp looks only for an import from the one part into the other. A call over the network or a message has none, so such a step stays here even when it is done: look into the code, and do not add an import for dp.';
+  'For a step "Connect" dP looks only for an import from the one part into the other. A call over the network or a message has none, so such a step stays here even when it is done: look into the code, and do not add an import for dP.';
 
 /** The other way round: with no import from the start, a step "Disconnect" is done at once as far as dp can tell. */
 const NO_IMPORT_LEFT =
-  'A step "Disconnect" is here when dp finds no import from the one part into the other. dp cannot see a call over the network or a message, so look into the code whether one is left.';
+  'A step "Disconnect" is here when dP finds no import from the one part into the other. dP cannot see a call over the network or a message, so look into the code whether one is left.';
 
 /** dp makes the version, so it stands outside the blocks. */
 const versionOfDraft = (version: string): string => `The version of the draft is \`${version}\`. To change something in it, call \`propose_draft\` with \`draft\` and this \`version\`.`;
@@ -346,9 +346,9 @@ export function planText(plan: CodingPlan, state: AppState, draft: DraftInfo, de
   const work = steps.length - n("info");
   // A step that dp cannot look up is not done as far as it knows: "0 to do" beside it read as "finished".
   const unknown = manual + unchecked;
-  const states = [`${n("done")} done`, `${n("open")} to do`, ...(unknown ? [`${unknown} that dp cannot tell: look into the code for ${unknown === 1 ? "it" : "each"}`] : [])].join(", ");
+  const states = [`${n("done")} done`, `${n("open")} to do`, ...(unknown ? [`${unknown} that dP cannot tell: look into the code for ${unknown === 1 ? "it" : "each"}`] : [])].join(", ");
   // What dp cannot look up is not done as far as it knows, whatever the agent builds: asking again gives the same ones. So it is for a call that has no import.
-  const askPerson = "A person sees all of them in the coding plan of the draft in dp: ask the person for the others";
+  const askPerson = "A person sees all of them in the coding plan of the draft in dP: ask the person for the others";
   const rest = `Build the first ones, then ask again. ${askPerson} when the same ones come back.`;
   const sameAgain = `Asking again gives the same ones. ${askPerson}.`;
   return answer(
@@ -359,11 +359,11 @@ export function planText(plan: CodingPlan, state: AppState, draft: DraftInfo, de
           ? `The plan of a draft: it has no code for you to write.${edits.length ? "" : " It changes only what the model says."}`
           : "The plan of a draft: nothing is planned in it yet.",
       versionOfDraft(plan.version),
-      ...(edits.length ? [`It holds ${count(edits.length, "code edit")} that dp makes itself.`] : []),
+      ...(edits.length ? [`It holds ${count(edits.length, "code edit")} that dP makes itself.`] : []),
       ...(state.partial ? [clean(builtFor(state.partial.role))] : []),
-      ...(work + edits.length && plan.checkedAgainst ? ["What is done was looked up in the code folder as it is now. dp sees files and imports there, not whether the code does what it should."] : []),
-      ...(work + edits.length && !plan.checkedAgainst ? ["dp could not look into the code folder, so it does not know what is done."] : []),
-      ...(plan.branch ? ["The draft names a git branch for this work. dp looked at the code folder as it is, whatever branch is checked out there."] : []),
+      ...(work + edits.length && plan.checkedAgainst ? ["What is done was looked up in the code folder as it is now. dP sees files and imports there, not whether the code does what it should."] : []),
+      ...(work + edits.length && !plan.checkedAgainst ? ["dP could not look into the code folder, so it does not know what is done."] : []),
+      ...(plan.branch ? ["The draft names a git branch for this work. dP looked at the code folder as it is, whatever branch is checked out there."] : []),
       ...(work ? ["`get_context` with an ID below and this draft says more about a part, and `check` with this draft says what the change breaks."] : []),
     ],
     [
@@ -379,9 +379,9 @@ export function planText(plan: CodingPlan, state: AppState, draft: DraftInfo, de
         rest: "`search` with the draft and the kind `decision` finds the others.",
       },
       { title: "To do", about: steps.some((i) => i.status === "open" && i.kind === "connect") ? ONLY_IMPORTS : undefined, entries: of("open"), rest },
-      { title: "To check by hand", about: "The model does not say enough for dp to look these up, so each may be done or not.", entries: of("manual"), rest: sameAgain },
-      { title: "Not checked", about: "dp could not look these up, so each may be done or not.", entries: of("unchecked"), rest: sameAgain },
-      { title: "Code edits that dp makes when the draft is applied", about: FILE_EDITS, entries: edits.map(stepOf), rest: "A person sees them in the draft in dp." },
+      { title: "To check by hand", about: "The model does not say enough for dP to look these up, so each may be done or not.", entries: of("manual"), rest: sameAgain },
+      { title: "Not checked", about: "dP could not look these up, so each may be done or not.", entries: of("unchecked"), rest: sameAgain },
+      { title: "Code edits that dP makes when the draft is applied", about: FILE_EDITS, entries: edits.map(stepOf), rest: "A person sees them in the draft in dP." },
       { title: "Changes of the model alone, with no code work", entries: of("info"), rest: "`get_context` with the draft has the parts as they will be." },
       { title: "Done", about: steps.some((i) => i.status === "done" && i.kind === "disconnect") ? NO_IMPORT_LEFT : undefined, entries: of("done"), rest: "They need no work." },
     ].map((l) => ({ ...l, title: draft.partial && l.title === "The draft" ? "The draft, of which this role sees only a part" : l.title })),
@@ -404,7 +404,7 @@ function movedOf({ added, changed, removed }: PlanMoved): Entry[] {
 /** What went that is no line of its own, or that has no room among the lines. */
 const alsoGone = ({ leftOut, diagrams, looks }: Removed): string => {
   const more = [
-    ...(leftOut ? [`${leftOut} more that dp does not name here`] : []),
+    ...(leftOut ? [`${leftOut} more that dP does not name here`] : []),
     ...(diagrams ? [count(diagrams, "diagram")] : []),
     ...(looks ? [`${looks} stored ${looks === 1 ? "place or style" : "places and styles"} of boxes and lines`] : []),
   ];
@@ -412,13 +412,13 @@ const alsoGone = ({ leftOut, diagrams, looks }: Removed): string => {
 };
 
 /** No operation of a list changes a flow, so what an agent took out of one it cannot put back. */
-const FLOWS_LOST = "Flow steps cannot be changed with this tool: a person has to add them in dp, so name each flow of this list to the person.";
+const FLOWS_LOST = "Flow steps cannot be changed with this tool: a person has to add them in dP, so name each flow of this list to the person.";
 
 /** The answer of `POST /api/edits`, or of `POST /api/drafts` with a list (`isNew`). `state`: the main model as the agent sees it, from before. */
 export function proposedText(done: BatchAnswer, state: AppState, draft: { id: string; title: string }, isNew: boolean): string {
   const { added, changed, removed, unchanged, gone, plan } = done;
   const didSomething = added.length + changed.length + removed.length + gone.lines.length > 0;
-  const list = (title: string, entries: readonly string[], about?: string): List => ({ title, about, entries: entries.map((e) => entry([e])), rest: "A person sees all of it in the draft in dp." });
+  const list = (title: string, entries: readonly string[], about?: string): List => ({ title, about, entries: entries.map((e) => entry([e])), rest: "A person sees all of it in the draft in dP." });
   return answer(
     [
       didSomething
@@ -428,7 +428,7 @@ export function proposedText(done: BatchAnswer, state: AppState, draft: { id: st
         : isNew
           ? "A new draft was made, and it has no change in it: the main model says all of this already."
           : "The draft says all of this already, so nothing was changed.",
-      "Nothing of it is in the main model. A person looks at the draft in dp, and applies it or takes single changes out.",
+      "Nothing of it is in the main model. A person looks at the draft in dP, and applies it or takes single changes out.",
       versionOfDraft(done.version),
       ...(didSomething ? ["Call `check` with the draft now: it says what the change breaks and what is still missing."] : []),
       ...(state.partial ? [clean(builtFor(state.partial.role))] : []),
@@ -528,7 +528,7 @@ export function decisionText(d: Omit<Decision, "raw">, state: AppState, draft: D
   const nameOf = namesIn(state);
   const isLine = new Set(state.relationships.map((r) => r.id));
   const wrong = d.assumptionsWrong?.length ?? 0;
-  const text = (title: string, entries: readonly Entry[]): List => ({ title, entries, unit: "lines", rest: "A person can read them on the Decisions page of dp." });
+  const text = (title: string, entries: readonly Entry[]): List => ({ title, entries, unit: "lines", rest: "A person can read them on the Decisions page of dP." });
   const other = (id: string): string => withName(id, state.decisions.find((x) => x.id === id)?.title);
   const impacts = d.impacts.map((item) => {
     const read = readImpact(item);
@@ -538,7 +538,7 @@ export function decisionText(d: Omit<Decision, "raw">, state: AppState, draft: D
   return answer(
     [
       `# Decision ${d.id}`,
-      d.error === undefined ? STANDS[d.status] : "dp cannot read the file of this decision, so its text is not here. A person has to put it right.",
+      d.error === undefined ? STANDS[d.status] : "dP cannot read the file of this decision, so its text is not here. A person has to put it right.",
       ...(wrong ? [`${count(wrong, "assumption")} that it rests on turned out to be wrong, so ask the person before you build on it.`] : []),
       ...about(state, draft),
     ],
@@ -665,7 +665,7 @@ export function checkText(found: FindingsResponse, state: AppState, draft: Draft
       ),
       ...more.filter((m) => m.severity === severity).map((m) => entry([`${m.targets.length} more of the rule ${m.rule} (${ruleTitle(m.rule)}), about: ${firstOf(m.targets.map(targetKey))}`], 1)),
     ],
-    rest: "The person can see all of them on the Findings page of dp, or with `dp check`.",
+    rest: "The person can see all of them on the Findings page of dP, or with `dp check`.",
   });
 
   const total = (severity: FindingSeverity, of: readonly Finding[], others: typeof more): number =>

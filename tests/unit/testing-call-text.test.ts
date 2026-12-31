@@ -39,7 +39,7 @@ describe("who did what with a call", () => {
 });
 
 describe("a message with no body to show", () => {
-  const PASSED = "The body was passed through, so dp does not have it.";
+  const PASSED = "The body was passed through, so dP does not have it.";
 
   test("says which of the two was passed through, by the notes of the server (testSession.ts)", () => {
     for (const [note, request, reply] of [

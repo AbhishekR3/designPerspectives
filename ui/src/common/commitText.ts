@@ -23,14 +23,14 @@ export const mayWaitUnseen = (projects: readonly Waiting[]): boolean => projects
 
 /** What became of the commit made when a draft was applied. A refusal never undoes the apply, so it says so first. "unclear": nobody knows whether dp committed it. */
 export const applyCommitText = (a: CommitAnswer): string =>
-  a.ok ? doneText(a.commit) : a.code === "unclear" ? `The draft is applied. ${a.reason}` : `The draft is applied, but dp did not commit it. ${a.reason}`;
+  a.ok ? doneText(a.commit) : a.code === "unclear" ? `The draft is applied. ${a.reason}` : `The draft is applied, but dP did not commit it. ${a.reason}`;
 /** Whether there is more to read in that than that the commit was made. */
 export const commitSays = (a: CommitAnswer): boolean => !a.ok || alsoSaid(a.commit).length > 0;
 
 /** Said before an apply, when dp commits after it. */
 export function applyPreviewCommit(c: NonNullable<ApplyPreviewResponse["commit"]>): string {
-  if (c.refused) return `dp would commit this, but: ${c.refused}`;
-  const said = c.branch ? `dp will commit this on the branch ${c.branch}.` : "dp will commit this.";
+  if (c.refused) return `dP would commit this, but: ${c.refused}`;
+  const said = c.branch ? `dP will commit this on the branch ${c.branch}.` : "dP will commit this.";
   return c.runsCode ? `${said} The programs that the repository names run then, and they may start code that this draft writes: look at its code files first.` : said;
 }
 
@@ -63,7 +63,7 @@ export const isTyped = (typed: Partial<CommitText>, suggested: CommitText | unde
 export const repositoryText = (r: { name: string; own: boolean }): string => (r.own ? `The repository ${r.name}` : `The repository ${r.name}, which also holds other files`);
 
 export const authorText = (a: { name: string; email: string }): string =>
-  `The commit will name ${a.name} <${a.email}>. This comes from git's own settings on the computer that runs dp, not from who is signed in here.`;
+  `The commit will name ${a.name} <${a.email}>. This comes from git's own settings on the computer that runs dP, not from who is signed in here.`;
 
 const CHANGE_WORDS: Record<CommitFile["change"], string> = { added: "new", changed: "changed", removed: "removed" };
 export const fileChange = (f: CommitFile): string => CHANGE_WORDS[f.change];
@@ -72,10 +72,10 @@ export const fileChange = (f: CommitFile): string => CHANGE_WORDS[f.change];
 export const programText = (p: GitProgram): string => `${p.kind === "hook" ? "Hook" : "Setting"} ${p.name}, from ${p.from}${p.value === undefined ? "" : `: ${p.value}`}`;
 
 export const PROGRAMS_INTRO =
-  "This repository names programs that git would start on the computer that runs dp. dp commits only after somebody there has accepted them, and asks again when they change.";
+  "This repository names programs that git would start on the computer that runs dP. dP commits only after somebody there has accepted them, and asks again when they change.";
 /** One OK holds for both, in whichever dialog it is given. */
 export const PROGRAMS_HOLDS = "One OK holds for commits and pushes. Scripts inside the project that a hook calls are not covered by it.";
 /** What an OK for what is asked for here only leaves out. */
 export const PROGRAMS_OTHERS = "commits and pushes asked for from another computer, or by someone without the permission to run the hub";
 export const PROGRAMS_ELSEWHERE_RISK = "Hooks run files of the project, and people who plan code changes in drafts can change those files.";
-export const PROGRAMS_SOMEONE_ELSE = "Someone with the permission to run the hub must accept them on the computer that runs dp, or with `dp commit --accept-programs` there.";
+export const PROGRAMS_SOMEONE_ELSE = "Someone with the permission to run the hub must accept them on the computer that runs dP, or with `dp commit --accept-programs` there.";

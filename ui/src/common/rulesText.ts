@@ -104,7 +104,7 @@ export function whyText(settings: RulesSettings, rule: RuleId): string {
   if (def.checklistOnly) return def.checklistOnly;
   if (def.fixed) return def.fixed;
   if (def.follows) return `On and off with “${ruleTitle(def.follows)}”.`;
-  if (st.why === "always") return "One of dp's own checks: on until it is switched off.";
+  if (st.why === "always") return "One of dP's own checks: on until it is switched off.";
   if (st.why === "preset") {
     // A rule of two presets stays on while one of them is.
     const others = all.filter((p) => !st.presets.includes(p));
@@ -218,8 +218,8 @@ export const limitSaid = (p: RuleParam, value: RuleParamValue): string => `${p.l
 
 /** What a limit takes, for its hint. `groups`: how many tag groups there are to choose from. */
 export function limitRange(p: RuleParam, groups: number): string {
-  if (p.kind === "number") return `From ${p.min} to ${p.max}. dp's own: ${p.default}.`;
-  if (p.kind === "list") return `Words, with commas between them. dp's own: ${limitWords(p, [...p.default])}.`;
+  if (p.kind === "number") return `From ${p.min} to ${p.max}. dP's own: ${p.default}.`;
+  if (p.kind === "list") return `Words, with commas between them. dP's own: ${limitWords(p, [...p.default])}.`;
   return groups ? "" : "This model has no tag group yet: make one with “New tag group” in the sidebar.";
 }
 

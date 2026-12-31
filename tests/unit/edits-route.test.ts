@@ -106,7 +106,7 @@ describe("a list of changes in a draft", () => {
     const at = person.at(`draft:${await newDraft(person)}`);
     expect(refusal(await at.post("/api/edits", { operations: LEDGER, title: "x" }))).toEqual([422, 'The request body must be a JSON object with only "operations" and "version".']);
     for (const version of ["", 5, null, "x".repeat(65)])
-      expect(refusal(await at.post("/api/edits", { operations: LEDGER, version }))).toEqual([422, '"version" must be the text of 1 to 64 characters that dp gave.']);
+      expect(refusal(await at.post("/api/edits", { operations: LEDGER, version }))).toEqual([422, '"version" must be the text of 1 to 64 characters that dP gave.']);
     expect(refusal(await at.post("/api/edits", {}))[0]).toBe(422);
     expect(refusal(await at.post("/api/edits", { operations: [{ op: "move", id: "web" }] }))[1]).toContain('"op" must be one of');
   });
@@ -417,7 +417,7 @@ describe("what an agent may not do where a person may", () => {
     fs.symlinkSync(tmpDir(), path.join(dir, LOCK_FOLDER));
     const version = await versionOf(person, id);
     const before = filesOf(dir);
-    const said = expect.stringMatching(/^dp cannot make sure that no other dp saves this project at the same time \(.+\), so nothing was changed\.$/);
+    const said = expect.stringMatching(/^dP cannot make sure that no other dP saves this project at the same time \(.+\), so nothing was changed\.$/);
     expect(refusal(await agent().at(`draft:${id}`).post("/api/edits", { operations: LEDGER, version }))).toEqual([422, said]);
     expect(refusal(await agent().post("/api/drafts", { title: "New", operations: LEDGER }))).toEqual([422, said]);
     expect(refusal(await agent().post("/api/drafts", { title: "New" }))).toEqual([422, said]);
@@ -521,7 +521,7 @@ describe("what an agent may not do where a person may", () => {
     const before = filesOf(dir);
     expect(refusal(await who.at(`draft:${id}`).post("/api/edits", { operations: LEDGER, version }))).toEqual([
       422,
-      "The details of this draft (its draft.json) cannot be read, so dp cannot note there that an agent changed it. Nothing was changed. Fix or remove that file, then try again.",
+      "The details of this draft (its draft.json) cannot be read, so dP cannot note there that an agent changed it. Nothing was changed. Fix or remove that file, then try again.",
     ]);
     expect(refusal(await who.at(`draft:${linked}`).post("/api/edits", { operations: LEDGER, version }))).toEqual([422, expect.stringContaining("the draft is not changed")]);
     expect(filesOf(dir)).toEqual(before);

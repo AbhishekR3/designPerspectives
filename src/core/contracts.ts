@@ -202,7 +202,7 @@ const isOfThisForm = (m: Pick<ContractMark, "hash">): boolean => m.hash.startsWi
 const WORDS_MAX = 200;
 const NAMES_SHOWN = 5;
 /** A reason as a sentence of its own, without its full stop; the name of dp stays as it is written. */
-const asSentence = (text: string): string => (text.startsWith("dp ") ? text : `${text.charAt(0).toUpperCase()}${text.slice(1)}`);
+const asSentence = (text: string): string => (text.startsWith("dP ") ? text : `${text.charAt(0).toUpperCase()}${text.slice(1)}`);
 /** What an item is that is of the example data of a relationship, when nothing says which data or endpoints it is of. */
 const THE_EXAMPLE = "the example data";
 /** What an item is, at the start of a sentence: a name of the model or a file stays as it is. */
@@ -213,7 +213,7 @@ function inWords(text: string): string {
   return line.length > WORDS_MAX ? `${line.slice(0, WORDS_MAX)}…` : line;
 }
 
-const ELSEWHERE = "in another file, which dp does not follow";
+const ELSEWHERE = "in another file, which dP does not follow";
 const PLACE_EXAMPLE = "One looks like /paths/~1api~1payments/post, which is POST /api/payments: inside the path, write / as ~1";
 
 /** The most things that one run compares: a file and a model made for it can have millions. */
@@ -272,7 +272,7 @@ class Engine {
     return this.impacts.map((impact) => {
       const { relationshipId, ref, producers, data, cannotTell, restsOn } = impact;
       const out: FoundContract = { relationshipId, ref, producers, data, cannotTell, restsOn, items: [], problems: [] };
-      if (!isContractKind(ref.kind)) this.problem(out, "", { state: "unreadable", why: `this version of dp cannot read a contract of the kind "${inWords(ref.kind)}"` });
+      if (!isContractKind(ref.kind)) this.problem(out, "", { state: "unreadable", why: `this version of dP cannot read a contract of the kind "${inWords(ref.kind)}"` });
       else if (ref.kind === "openapi") this.ofOpenApi(impact, out);
       else this.ofSchema(impact, out);
       return out;
@@ -562,7 +562,7 @@ class Engine {
     if (!endpointsOf(this.idx.relationships.get(impact.relationshipId)!).length) {
       this.problem(out, NO_ENDPOINTS, {
         state: "unreadable",
-        why: "the relationship names no endpoints, so dp does not know which operations it uses. Add its endpoints, or name one operation in the contract",
+        why: "the relationship names no endpoints, so dP does not know which operations it uses. Add its endpoints, or name one operation in the contract",
       });
     }
 
@@ -672,7 +672,7 @@ export const idOf = (k: FindingKey): string => findingId(k.rule, k.target, k.fac
 
 /** What is different, as sentences: the fields that are not the same, or that dp cannot name it. */
 export const differenceText = ({ apart }: Pick<FoundItem, "apart">): string =>
-  (apart && fieldsApartText(apart)) || "It is no field and no type, so dp cannot name it. It can be a limit or a list of allowed values.";
+  (apart && fieldsApartText(apart)) || "It is no field and no type, so dP cannot name it. It can be a limit or a list of allowed values.";
 
 /** Why dp cannot use a contract, as a sentence; one that starts with the name of a file starts with it as it is. */
 export const problemText = ({ ref }: Pick<FoundContract, "ref">, { text }: Pick<FoundProblem, "text">): string => `${ref.file === undefined ? asSentence(text) : text}.`;
@@ -685,9 +685,9 @@ export function itemText(item: FoundItem): string {
     same: () => "As it was when it was checked.",
     breaking: () => `Breaking: ${contractChangesText(changes)}.`,
     changed: () => `Changed since it was checked, impact unknown. ${differenceText(item)}`,
-    unchecked: () => (checked ? `It was checked on ${checked.mark.date} by a version of dp that compares in another way, so dp cannot say whether it changed since.` : "Not checked yet."),
-    unreadable: () => `dp cannot read it. ${about}.`,
-    "not-checked": () => `dp did not look at it. ${about}.`,
+    unchecked: () => (checked ? `It was checked on ${checked.mark.date} by a version of dP that compares in another way, so dP cannot say whether it changed since.` : "Not checked yet."),
+    unreadable: () => `dP cannot read it. ${about}.`,
+    "not-checked": () => `dP did not look at it. ${about}.`,
   };
   return [said[state](), ...(checked?.isMoved ? [`It was checked when the file was ${checked.mark.file}.`] : []), ...(item.refsElsewhere ? [REFERS_ELSEWHERE] : [])].join(" ");
 }
@@ -800,7 +800,7 @@ export function markPlan(found: ContractsFound | null, relationshipId: string, a
     const rest = { of: item.of, was: item.checked?.key ?? null, findings: [...new Set(answered)].filter((f) => !open.has(f)) };
     if (item.hash === GONE) return { ...rest, now: null };
     const shape = item.text?.shape(item.of);
-    if (!shape || "state" in shape) throw new ModelError(`${asSubject(item)} cannot be marked as checked: dp cannot read it.`);
+    if (!shape || "state" in shape) throw new ModelError(`${asSubject(item)} cannot be marked as checked: dP cannot read it.`);
     return { ...rest, now: { hash: shape.hash, fields: shape.fields, ...(shape.cut && { cut: true as const }) } };
   });
   const moves = found?.movesOn(relationshipId) ?? NO_MOVES;

@@ -123,7 +123,7 @@ export function parseRoles(value: unknown, file: string = ROLES_FILE): RoleDef[]
     const seen = new Set<string>();
     for (const p of permissions) {
       if (typeof p !== "string") throw bad(`"${id}" has a permission that is not text.`);
-      if ((RESERVED_PERMISSIONS as readonly string[]).includes(p)) throw bad(`"${id}" has the permission "${p}", which a later version of dp adds; this version cannot grant it.`);
+      if ((RESERVED_PERMISSIONS as readonly string[]).includes(p)) throw bad(`"${id}" has the permission "${p}", which a later version of dP adds; this version cannot grant it.`);
       if (!(PROJECT_PERMISSIONS as readonly string[]).includes(p)) throw bad(`"${id}" has the unknown permission "${p}". Permissions: ${PROJECT_PERMISSIONS.join(", ")}.`);
       if (seen.has(p)) throw bad(`"${id}" lists the permission "${p}" twice.`);
       seen.add(p);

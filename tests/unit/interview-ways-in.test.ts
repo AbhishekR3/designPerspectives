@@ -300,7 +300,7 @@ describe("an outside system that calls us, and that we call", () => {
     expect(card.question).toBe("Which parts does Tax call, or send something to?");
     expect(valueIn(card, "parts.parts")).toEqual(["card:c2:web"]);
     expect(card.saw.at(-1)).toMatchObject({ text: "The package acme-tax", path: "web/package.json" });
-    expect(card.why).toContain("when dp found a sign of Tax in its files.");
+    expect(card.why).toContain("when dP found a sign of Tax in its files.");
   });
 
   it("does not where C1 has only the way the line card asks about", () => {
@@ -396,7 +396,7 @@ describe("an outside system that calls us, and that we call", () => {
   });
 });
 
-describe("a line that dp did not ask about", () => {
+describe("a line that dP did not ask about", () => {
   const CALLS = "c2:ask:calls";
   const LINKED: Piece = { composeLinks: [{ path: "compose.yml", line: 3, from: "web", to: "api", by: "env", variable: "API_URL", scheme: "http" }] };
   const withBank = (...pieces: Piece[]): Interview =>
@@ -405,9 +405,9 @@ describe("a line that dp did not ask about", () => {
     });
 
   it("can go to or from an outside system, and the question says so", () => {
-    expect(withBank(LINKED).card(CALLS).question).toBe("Which parts talk to each other, or to an outside system, that dp did not ask about?");
+    expect(withBank(LINKED).card(CALLS).question).toBe("Which parts talk to each other, or to an outside system, that dP did not ask about?");
     const i = withBank();
-    expect(i.card(CALLS).question).toBe("dp found no line between the parts. Which of them talk to each other, or to an outside system that dp did not ask about?");
+    expect(i.card(CALLS).question).toBe("dP found no line between the parts. Which of them talk to each other, or to an outside system that dP did not ask about?");
     for (const column of ["from", "to"])
       expect(offered(i, CALLS, column)).toEqual([
         ["card:c2:api", "api"],

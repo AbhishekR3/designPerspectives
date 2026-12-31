@@ -206,11 +206,11 @@ describe("a warning about the answer", () => {
     });
     expect(r.warnings).toEqual([
       expect.stringMatching(/^"api\/src\/gone\.ts" is not a file in /),
-      "The answer names 3 files or folders that dp may not open for BMO. dp leaves out those, and what stands only there.",
+      "The answer names 3 files or folders that dP may not open for BMO. dP leaves out those, and what stands only there.",
     ]);
   });
 
-  it("is judged by what it says when it points to no evidence: key code dp left out, a part's folder that is gone", () => {
+  it("is judged by what it says when it points to no evidence: key code dP left out, a part's folder that is gone", () => {
     const say = (message: string): FieldError => ({ pointer: "/objects/0/keyCode/0", message });
     const { keep } = project();
     const r = keep({}, [

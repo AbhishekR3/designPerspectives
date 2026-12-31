@@ -178,7 +178,7 @@ export function ChecklistCard({ state, api, selected, onReveal, onOpenDiagram, o
     const n = summary?.done ?? 0;
     const ok = await confirmDialog({
       title: `Remove ${plural(n, "done item")}?`,
-      message: "Items dp checks itself come back when you add their list again.",
+      message: "Items dP checks itself come back when you add their list again.",
       confirmLabel: "Remove",
       danger: true,
     });
@@ -253,7 +253,7 @@ export function ChecklistCard({ state, api, selected, onReveal, onOpenDiagram, o
         {empty && (
           <div data-testid="checklist-empty">
             <p className="muted small bmo-chat-hint">
-              A list of things to do, questions to answer and assumptions to confirm. dp ticks the items it can check itself, such as “every container has a technology”.
+              A list of things to do, questions to answer and assumptions to confirm. dP ticks the items it can check itself, such as “every container has a technology”.
               {can ? " Start from a list, or add your own below." : ""}
             </p>
             {can && (
@@ -521,8 +521,8 @@ function ItemRow({ item, state, api, selected, sections, shown, onShow, onOpenTa
           <span
             className={`cl-mark ${item.check?.passing ? "pass" : "fail"}`}
             role="img"
-            aria-label={item.check?.passing ? "Passing. dp checks this itself" : "Not passing yet. dp checks this itself"}
-            title="dp checks this itself"
+            aria-label={item.check?.passing ? "Passing. dP checks this itself" : "Not passing yet. dP checks this itself"}
+            title="dP checks this itself"
             data-testid={`checklist-mark-${item.id}`}
           >
             {item.check?.passing ? <Icon name="check" size={12} /> : null}

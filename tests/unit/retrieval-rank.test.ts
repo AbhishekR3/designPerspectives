@@ -180,7 +180,7 @@ describe("enoughFor: what may be sent without anyone having asked for the file",
     expect(await enough("parse the order\n", "parse and order")).toBe(true);
     expect(await enough("payment for an order\n", "orders of a payment")).toBe(true);
   });
-  it("not one word of several, twice either, nor words of dp or of any code, nor two words that are one pair", async () => {
+  it("not one word of several, twice either, nor words of dP or of any code, nor two words that are one pair", async () => {
     expect(await enough("order order orders\n", "which orders are paid")).toBe(false);
     expect(await enough("the container file and the component\n", "which container file has the component")).toBe(false);
     expect(await enough("container component\n", "order container component")).toBe(false);

@@ -128,7 +128,7 @@ const isRecordId = (prefix: string, id: string): boolean => idPattern(prefix).te
 
 const ignoredLegacyReason = (dir: string, unit: string): string => {
   const base = path.basename(dir);
-  return `${base}.json from an earlier dp is beside ${base}/ and is ignored; copy any ${unit}s you need by hand, then delete it.`;
+  return `${base}.json from an earlier dP is beside ${base}/ and is ignored; copy any ${unit}s you need by hand, then delete it.`;
 };
 
 /**
@@ -145,7 +145,7 @@ export function readRecordData<T>(o: ReadRules<T> & Pick<RecordFilesOptions<T>, 
     if (f.name.startsWith(".")) continue;
     const base = f.name.endsWith(".json") ? f.name.slice(0, -5) : "";
     if (!isRecordId(o.prefix, base)) {
-      problems.push({ file: `${shown}/${f.name}`, reason: `the name is not one dp gives (${o.prefix}- and 10 hex digits, then .json)` });
+      problems.push({ file: `${shown}/${f.name}`, reason: `the name is not one dP gives (${o.prefix}- and 10 hex digits, then .json)` });
       continue;
     }
     recordFiles++;
@@ -289,7 +289,7 @@ export class RecordFiles<T> {
       // The error code only: the message would carry an absolute path into the API's answer.
       const code = (e as NodeJS.ErrnoException).code ?? "error";
       throw new ModelError(
-        `${this.legacyShown} (from an earlier dp) could not be split into one file per ${this.o.unit}: a file could not be written or renamed (${code}). Nothing was changed; dp tries again on the next change.`,
+        `${this.legacyShown} (from an earlier dP) could not be split into one file per ${this.o.unit}: a file could not be written or renamed (${code}). Nothing was changed; dP tries again on the next change.`,
       );
     }
     this.legacyCache = null;
@@ -323,7 +323,7 @@ export class RecordFiles<T> {
     const base = name.endsWith(".json") ? name.slice(0, -5) : "";
     const id = this.isId(base) ? base : null;
     const e: Entry<T> = { stamp, mtimeMs: Number(s.mtimeNs / 1_000_000n), size: Number(s.size), id, record: null, problem: null };
-    if (!id) e.problem = `the name is not one dp gives (${this.o.prefix}- and 10 hex digits, then .json)`;
+    if (!id) e.problem = `the name is not one dP gives (${this.o.prefix}- and 10 hex digits, then .json)`;
     else if (!s.isFile()) e.problem = "it is not a file";
     else {
       const r = this.readRecord(path.join(this.o.dir, name), id);
@@ -414,10 +414,10 @@ export class RecordFiles<T> {
   refuse(id?: string): void {
     if (this.readOnly) throw new ModelError(`This server is read-only: the ${this.o.noun} cannot be changed.`);
     if (this.legacy.kind === "unreadable") {
-      throw new ModelError(`${this.legacyShown} (from an earlier dp) could not be read (${this.legacy.reason}), so dp will not write any ${this.o.noun} until it is fixed or removed.`);
+      throw new ModelError(`${this.legacyShown} (from an earlier dP) could not be read (${this.legacy.reason}), so dP will not write any ${this.o.noun} until it is fixed or removed.`);
     }
     if (id !== undefined && this.isId(id) && this.entries.get(`${id}.json`)?.problem) {
-      throw new ModelError(`${this.shown}/${id}.json could not be read, so dp will not write over it. Fix or remove the file.`);
+      throw new ModelError(`${this.shown}/${id}.json could not be read, so dP will not write over it. Fix or remove the file.`);
     }
   }
 

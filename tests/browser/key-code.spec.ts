@@ -109,7 +109,7 @@ test("the key code is checked again when the element's key code changes, never a
   await waitUntil(async () => asked.length > suggested);
 });
 
-test("Pin file from dp's suggestion adds a main file", async ({ page, server }) => {
+test("Pin file from dP's suggestion adds a main file", async ({ page, server }) => {
   const section = await openPanelOf(page, API_KEY, SIGN_IN);
   await section.getByTestId("key-code-suggest").click();
   await section.getByTestId("key-code-pin-hint").click();

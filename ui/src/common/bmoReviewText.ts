@@ -29,17 +29,17 @@ import { dpText, FOLLOW_UP_MAX, rowState, scopeGroups } from "./reviewText.js";
 export const verdictWords = (row: Pick<BmoReviewRow, "verdict">): string => (row.verdict === null ? "No answer" : bmoVerdictLabel(row.verdict));
 
 /** Why a verdict may not be used, when it says more than "No answer" already does. */
-export const problemWords = (row: Pick<BmoReviewRow, "verdict" | "ok" | "problem">): string | null => (row.ok || row.verdict === null ? null : (row.problem ?? "dp cannot use it."));
+export const problemWords = (row: Pick<BmoReviewRow, "verdict" | "ok" | "problem">): string | null => (row.ok || row.verdict === null ? null : (row.problem ?? "dP cannot use it."));
 
 /** Findings named beside a row; the rest are counted. */
 const DP_TITLES = 3;
 
 /** dp's own word about the same thing, the titles of what it found, and why it could not look at everything. */
 export function dpOwn(dp: DesignReviewCheck): { text: string; titles: string[]; reasons: string[] } {
-  if (dp.state === "none") return { text: "dp has no check for this.", titles: [], reasons: [] };
+  if (dp.state === "none") return { text: "dP has no check for this.", titles: [], reasons: [] };
   const titles = dp.findings.slice(0, DP_TITLES).map((f) => dpTitle(dp, f));
   const rest = dp.findings.length - titles.length + dp.more;
-  return { text: `dp's own check: ${dpText(dp)}`, titles: rest > 0 ? [...titles, `and ${rest} more`] : titles, reasons: dp.reasons };
+  return { text: `dP's own check: ${dpText(dp)}`, titles: rest > 0 ? [...titles, `and ${rest} more`] : titles, reasons: dp.reasons };
 }
 
 /** "3 present or possible, 5 not found, 2 can't tell, 1 no answer". */
@@ -53,7 +53,7 @@ export function countsText(rows: readonly Pick<BmoReviewRow, "verdict" | "ok">[]
       [count((v) => v === "not-found"), "not found"],
       [holds, holds === 1 ? "holds" : "hold"],
       [count((v) => v === "cannot-tell"), "can't tell"],
-      [rows.filter((r) => !r.ok && r.verdict !== null).length, "without a citation dp could check"],
+      [rows.filter((r) => !r.ok && r.verdict !== null).length, "without a citation dP could check"],
       [rows.filter((r) => r.verdict === null).length, "no answer"],
     ] as const
   )
@@ -170,7 +170,7 @@ export const NO_WHOLE_MODEL = "BMO looks at one part at a time: choose a system,
 export const TOO_MANY = `BMO answers at most ${BMO_REVIEW_LIMITS.asked} at a time: take some ticks away.`;
 export const TOO_MANY_PARTS = `BMO looks at up to ${BMO_REVIEW_LIMITS.refs} selected boxes and lines at a time: select fewer on the diagram.`;
 export const NOTHING_TO_ASK = "Choose problems from the list, reference notes or decisions.";
-export const NOT_ASKED = "Findings and rules are dp's own checks, so BMO is not asked about them.";
+export const NOT_ASKED = "Findings and rules are dP's own checks, so BMO is not asked about them.";
 export const ONLY_BMO_SCOPE = "A review on the checklist is about the whole model, a software system or a container.";
 
 /** Why a button that asks BMO waits; null when it may be pressed. `refs`: how many boxes and lines are selected, when they are the part. */

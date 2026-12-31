@@ -694,7 +694,7 @@ export function consumersToTell(before: Pick<Snapshot, "workspace">, after: Pick
           if (isOver()) break files;
           if (x === null || x === y) continue;
           if (y !== null && isChecked(u.relationshipId, one, y)) continue;
-          const why = y === null ? `it is not in ${ref.file} any more, or dp cannot read it there` : `${ref.file} says something else about it`;
+          const why = y === null ? `it is not in ${ref.file} any more, or dP cannot read it there` : `${ref.file} says something else about it`;
           for (const what of op ? [endpointWords(op)] : usedBy(u, ref.file)) tell(producerOf(is, r, now), what, why, [u], now.cannotTell.length);
         }
       }

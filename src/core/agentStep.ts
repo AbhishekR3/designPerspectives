@@ -41,7 +41,7 @@ export class MarkSwap {
     const meta = readMeta(this.file);
     if (!meta && present(this.file))
       throw new ModelError(
-        `The details of this draft (its ${DRAFT_FILE}) cannot be read, so dp cannot note there that an agent changed it. Nothing was changed. Fix or remove that file, then try again.`,
+        `The details of this draft (its ${DRAFT_FILE}) cannot be read, so dP cannot note there that an agent changed it. Nothing was changed. Fix or remove that file, then try again.`,
       );
     return meta ?? {}; // a draft made by hand can be without them
   }
@@ -100,7 +100,7 @@ export class AgentChange implements StepEffect {
         this.kept = this.copies.keep(this.id, { ...this.change, agent: this.mark.was });
       } catch (e) {
         if (!(e instanceof NoCopy)) throw e;
-        throw new ModelError(`dp keeps a copy of a draft before an agent changes it, so that a person can put it back, and that did not work: ${e.message}. Nothing was changed.`);
+        throw new ModelError(`dP keeps a copy of a draft before an agent changes it, so that a person can put it back, and that did not work: ${e.message}. Nothing was changed.`);
       }
     }
     this.mark.put(way);
@@ -111,7 +111,7 @@ export class AgentChange implements StepEffect {
     // The copy goes only when nobody needs it.
     if (all) this.kept?.undo();
     this.kept = null;
-    if (!all) return `dp could not put everything back: what the draft held before is in ${COPIES_FOLDER}, in the folder that was changed last.`;
+    if (!all) return `dP could not put everything back: what the draft held before is in ${COPIES_FOLDER}, in the folder that was changed last.`;
   }
 
   done(): void {

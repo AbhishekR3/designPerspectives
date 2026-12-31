@@ -131,7 +131,7 @@ describe.skipIf(!hasGit)("at a git ref", () => {
 });
 
 describe("dp check", () => {
-  const WHY = "which is in one of the project's own folders (architecture/ or .dp/): dp never reads code there";
+  const WHY = "which is in one of the project's own folders (architecture/ or .dp/): dP never reads code there";
   /** The demo with these code paths on the API Application. */
   const withPaths = (paths: string[], dir = project()): string => {
     const file = path.join(dir, "architecture", "workspace.json");

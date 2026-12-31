@@ -541,7 +541,7 @@ function NewRoleDialog({
               )}
               {theirs?.partial && source && !source.cannotSee.length && (
                 <p className="warn-note" role="status" data-testid="role-new-copy-partial">
-                  Your role in that project does not show you everything, so dp cannot say whether this role has a "Cannot see" list there, and copies none. Look at the list of the new role before you
+                  Your role in that project does not show you everything, so dP cannot say whether this role has a "Cannot see" list there, and copies none. Look at the list of the new role before you
                   save.
                 </p>
               )}

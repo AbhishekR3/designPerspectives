@@ -43,7 +43,7 @@ test("a question that names no object: the search and each part it found are in 
   await askBmo(page, "When does the wombat get a quokka?");
   const card = page.getByTestId("bmo-chat-preview");
   await expect(card.getByTestId("bmo-chat-preview-context")).toContainText("No object referred to");
-  await expect(card.getByTestId("bmo-chat-preview-search")).toHaveText("dp searched the code for the words of the request and added 2 parts of files.");
+  await expect(card.getByTestId("bmo-chat-preview-search")).toHaveText("dP searched the code for the words of the request and added 2 parts of files.");
 
   const files = card.getByTestId("bmo-chat-preview-files");
   const rows = files.getByRole("listitem");
@@ -72,7 +72,7 @@ test("a question that names no object: the search and each part it found are in 
 test("a question that nothing in the code fits says so, and sends no file", async ({ page }) => {
   await openDiagram(page, KEY);
   await askBmo(page, "Zyzzyva qwertzuiop?");
-  await expect(page.getByTestId("bmo-chat-preview-search")).toHaveText("dp searched the code for the words of the request and found nothing that fits.");
+  await expect(page.getByTestId("bmo-chat-preview-search")).toHaveText("dP searched the code for the words of the request and found nothing that fits.");
   await expect(page.getByTestId("bmo-chat-preview")).toContainText("No file excerpts.");
   await expect(page.getByTestId("bmo-chat-preview-files")).toHaveCount(0);
 });

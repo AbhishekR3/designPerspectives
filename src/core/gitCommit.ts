@@ -134,7 +134,7 @@ function blocked(place: GitPlace): Refused | null {
   if (!personOf(place.settings, "author") || !personOf(place.settings, "committer")) {
     return refuse(
       "identity",
-      'Git does not know whom to name in the commit. Run this once on the computer that runs dp: git config --global user.name "Your Name", and git config --global user.email "you@example.com".',
+      'Git does not know whom to name in the commit. Run this once on the computer that runs dP: git config --global user.name "Your Name", and git config --global user.email "you@example.com".',
     );
   }
   return null;
@@ -144,9 +144,9 @@ function blocked(place: GitPlace): Refused | null {
 function wentWrong(e: unknown): Refused {
   if (e instanceof GitError || e instanceof ModelError) return refuse("failed", e.message);
   const code = (e as NodeJS.ErrnoException).code;
-  if (code === "EACCES" || code === "EPERM") return refuse("failed", `dp may not read a file in ${ARCH_DIR}/ or in the repository's git folder.`);
-  logError("dp could not commit the model folder:", e);
-  return refuse("failed", "dp could not work out what to commit. Its log says why.");
+  if (code === "EACCES" || code === "EPERM") return refuse("failed", `dP may not read a file in ${ARCH_DIR}/ or in the repository's git folder.`);
+  logError("dP could not commit the model folder:", e);
+  return refuse("failed", "dP could not work out what to commit. Its log says why.");
 }
 
 // ------------------------------------------------------------------ what a commit would hold
@@ -367,19 +367,19 @@ export async function commitUnlessDone(ask: CommitAsk, order: CommitOrder): Prom
 const sameList = (paths: readonly string[]): string => paths.map((p) => `${p}\0`).join("");
 
 const MOVED = refuse("changed", "Somebody changed the repository at the same time. Look at it again, then commit.");
-const SAVED_SINCE = refuse("changed", "Somebody saved the model again before dp could commit what the apply wrote. Commit it on the History page.");
+const SAVED_SINCE = refuse("changed", "Somebody saved the model again before dP could commit what the apply wrote. Commit it on the History page.");
 /**
  * Whoever applies gets the answer to it, also without the permission to commit. So a reason names no file outside architecture/ and .git:
  * they may read architecture/ anyway, and one in .git is there to be removed or repaired.
  */
 const APPLY_LEFT_TO_GIT = refuse(
   "nothing",
-  "What the apply wrote is in files that dp leaves to git: git keeps them in another form (Git LFS or a filter), or was told to leave them as they are. Commit them with git.",
+  "What the apply wrote is in files that dP leaves to git: git keeps them in another form (Git LFS or a filter), or was told to leave them as they are. Commit them with git.",
 );
 
 const LOOK = "Look at it with git before you commit again.";
-const UNSEEN = refuse("unclear", `Git was asked for the commit and then did not answer dp any more, so dp could not see whether it was made. ${LOOK}`);
-const UNSEEN_MADE = refuse("unclear", `Git said that it made the commit and then did not answer dp any more, so dp cannot say which one it is. ${LOOK}`);
+const UNSEEN = refuse("unclear", `Git was asked for the commit and then did not answer dP any more, so dP could not see whether it was made. ${LOOK}`);
+const UNSEEN_MADE = refuse("unclear", `Git said that it made the commit and then did not answer dP any more, so dP cannot say which one it is. ${LOOK}`);
 
 async function commitNow(ask: CommitAsk, order: CommitOrder, place: GitPlace): Promise<CommitAnswer | null> {
   const why = blocked(place);
@@ -444,22 +444,22 @@ async function commitNow(ask: CommitAsk, order: CommitOrder, place: GitPlace): P
   try {
     commit = newCommit(place.top, plan.head, { words, message, ok: made.ok });
   } catch (e) {
-    logError("dp asked git for a commit, and git did not answer after that:", e);
+    logError("dP asked git for a commit, and git did not answer after that:", e);
     index?.putBackBytes();
     return no(made.ok ? UNSEEN_MADE : UNSEEN, output);
   }
-  if (!commit) return undone(made.ok ? refuse("failed", "Git said that it made the commit, but dp cannot find it on the branch.") : whyNot(made, COMMITTING), made);
+  if (!commit) return undone(made.ok ? refuse("failed", "Git said that it made the commit, but dP cannot find it on the branch.") : whyNot(made, COMMITTING), made);
   let holds: CommitContents | null = null;
   try {
     holds = contentsOfCommit(place, commit, files);
   } catch (e) {
-    logError("There is a new commit, but dp could not look at what is in it:", e);
+    logError("There is a new commit, but dP could not look at what is in it:", e);
   }
   if (commit.whose === "unclear") {
     // Git refused dp's, and nothing that dp asked for is in this one: it is somebody else's.
     if (!made.ok && holds && !holds.held.length) return undone(whyNot(made, COMMITTING), made);
     index?.putBackBytes();
-    return no(refuse("unclear", `A new commit is there (${commit.sha.slice(0, 7)} on ${place.branch}), and dp cannot tell whether it is the one it asked for. ${LOOK}`), output);
+    return no(refuse("unclear", `A new commit is there (${commit.sha.slice(0, 7)} on ${place.branch}), and dP cannot tell whether it is the one it asked for. ${LOOK}`), output);
   }
   let done: CommitDone = {
     sha: commit.sha,
@@ -476,7 +476,7 @@ async function commitNow(ask: CommitAsk, order: CommitOrder, place: GitPlace): P
     done = { ...done, ...saidIn(place.top, commit.sha) };
     if (holds) markApplies(ask.main, place, commit.sha, holds.held);
   } catch (e) {
-    logError("dp made a commit, but could not read it again:", e);
+    logError("dP made a commit, but could not read it again:", e);
   }
   return { ok: true, commit: done, ...(output ? { output } : {}) };
 }
@@ -545,10 +545,10 @@ function whyNot(o: NotDone, { limitMs, who, no: said }: GitStep): Refused {
   const nothing = "Nothing was committed.";
   if (o.why === "start") {
     return o.errno === "ENOENT"
-      ? refuse("no-git", "Git is not installed on the computer that runs dp, or dp cannot find it.")
-      : refuse("failed", `dp could not start git (${o.errno ?? "error"}). ${nothing}`);
+      ? refuse("no-git", "Git is not installed on the computer that runs dP, or dP cannot find it.")
+      : refuse("failed", `dP could not start git (${o.errno ?? "error"}). ${nothing}`);
   }
-  if (o.why === "timeout") return refuse("timeout", `${who} took longer than ${limitMs / 1000} seconds, so dp stopped it. ${nothing}`);
+  if (o.why === "timeout") return refuse("timeout", `${who} took longer than ${limitMs / 1000} seconds, so dP stopped it. ${nothing}`);
   if (o.why !== "exit" || o.signal !== null) return refuse("failed", `The commit was stopped. ${nothing}`);
   if (/\.lock': File exists/.test(o.stderr.toString("utf-8"))) return refuse("locked", `Another git command was running in this repository at the same time. ${nothing} Try again.`);
   return refuse(said.code, `${said.reason} ${nothing}`);
@@ -556,7 +556,7 @@ function whyNot(o: NotDone, { limitMs, who, no: said }: GitStep): Refused {
 
 /** What went wrong when the commit was there already. */
 function wentWrongAfter(o: NotDone): string {
-  if (o.why === "timeout") return `After the commit, a hook of this repository took longer than ${COMMIT_LIMIT_MS / 1000} seconds, so dp stopped it.`;
+  if (o.why === "timeout") return `After the commit, a hook of this repository took longer than ${COMMIT_LIMIT_MS / 1000} seconds, so dP stopped it.`;
   if (o.why === "cancelled") return "After the commit, a hook of this repository was stopped.";
   return "After the commit, git or a hook of this repository ended with an error.";
 }

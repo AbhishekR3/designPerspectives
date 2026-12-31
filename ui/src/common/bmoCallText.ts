@@ -3,14 +3,14 @@
 import { OBSERVED_CALL_LABEL, type BmoCallPart, type BmoCallPreview } from "../../../src/shared/types.js";
 
 export const OBSERVED_CALL_TEXT =
-  `This call is ${OBSERVED_CALL_LABEL}: dp hides a value by the name of its field, such as password or token. ` +
+  `This call is ${OBSERVED_CALL_LABEL}: dP hides a value by the name of its field, such as password or token. ` +
   "A value under an ordinary name, such as a customer's name, is not hidden, so read the full prompt before it goes anywhere.";
 
 /** Said before the button that writes or runs, where the masked call becomes a file; `command`: dp runs the person's program. */
 export const folderWarning = (command: boolean): { before: string; after: string } =>
   command
-    ? { before: "Sending writes the masked call into the folder ", after: ", which git ignores. dp removes it when the run ends." }
-    : { before: "Writing the files puts the masked call into the folder ", after: ", which git ignores. dp removes it when the answer is read." };
+    ? { before: "Sending writes the masked call into the folder ", after: ", which git ignores. dP removes it when the run ends." }
+    : { before: "Writing the files puts the masked call into the folder ", after: ", which git ignores. dP removes it when the answer is read." };
 
 export const pieceName = (part: { n: number; of: number }): string => `Piece ${part.n} of ${part.of}`;
 
@@ -68,6 +68,6 @@ const CALL_REFUSALS = [
   "That call is not in the run log any more, so it cannot be sent to BMO.",
   "System Testing works on the main model, so a call is sent to BMO with the main model alone. Leave the draft, the older version or the comparison first.",
   "The relationship of this call is not in the model any more, so BMO cannot be asked about it.",
-  "dp could not check this call for secrets, so nothing was sent.",
+  "dP could not check this call for secrets, so nothing was sent.",
 ];
 export const isCallRefusal = (detail: string): boolean => CALL_REFUSALS.includes(detail);

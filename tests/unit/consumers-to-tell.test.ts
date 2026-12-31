@@ -159,13 +159,13 @@ describe("a file that only one side may open", () => {
   });
 });
 
-describe("dp diff when dp stopped before the end", () => {
+describe("dp diff when dP stopped before the end", () => {
   it("says it, with and without a list", () => {
     const one: Snapshot = new Project(payShop());
     const md = (who: WhoToTell): string => diffMarkdown(diffModels(one, one, "base"), one, one, "main", "head", undefined, who);
     expect(md({})).not.toContain("Consumers to tell");
     expect(md({ consumersCut: true })).toContain(`### Consumers to tell\n\n${CONSUMERS_CUT}\n`);
     const row = { producerId: "payments", producer: "Payments", what: "POST /x", why: "it changed", consumers: [{ id: "web", name: "Web", relationshipId: "web--payments" }] };
-    expect(md({ consumersToTell: [row], consumersCut: true })).toMatch(/\| Payments \| POST \/x \|.*\n\ndp stopped before/);
+    expect(md({ consumersToTell: [row], consumersCut: true })).toMatch(/\| Payments \| POST \/x \|.*\n\ndP stopped before/);
   });
 });

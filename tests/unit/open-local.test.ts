@@ -140,7 +140,7 @@ describe("POST /api/open-local", () => {
     await ok(s.open(inDraft, s.base.at(`draft:${id}`).from("127.0.0.1").header("X-DP-Open", "1")));
   });
 
-  it("refuses a folder, an .app bundle, a missing file, a type dp never opens (also through a link) and a type not on the list, with the reason", async () => {
+  it("refuses a folder, an .app bundle, a missing file, a type dP never opens (also through a link) and a type not on the list, with the reason", async () => {
     const s = setup();
     const folder = path.join(s.files, "docs");
     fs.mkdirSync(folder);
@@ -158,13 +158,13 @@ describe("POST /api/open-local", () => {
     await refused(s.open(app), 422, AN_APP);
     await refused(s.open(missing), 422, NO_FILE);
     await refused(s.open(disguised), 422, neverReason("sh")!);
-    expect(neverReason("sh")).toBe("dp never opens .sh files: scripts are programs: the app that opens one may run it.");
+    expect(neverReason("sh")).toBe("dP never opens .sh files: scripts are programs: the app that opens one may run it.");
     await refused(s.open(exe), 422, neverReason("exe")!);
-    await refused(s.open(page), 422, /^dp never opens \.html files: web pages and markup can run script/);
+    await refused(s.open(page), 422, /^dP never opens \.html files: web pages and markup can run script/);
     await refused(
       s.open(drawing),
       422,
-      /^dp opens only these types of file here: pdf, doc, docx, .*\. It does not open \.drawio files; someone who manages this project can add a type on this computer\.$/,
+      /^dP opens only these types of file here: pdf, doc, docx, .*\. It does not open \.drawio files; someone who manages this project can add a type on this computer\.$/,
     );
     expect(s.opener!.calls).toEqual([]);
   });
@@ -260,7 +260,7 @@ describe("POST /api/open-local", () => {
     await s.attach(file);
     await refused(s.c.post("/api/open-local", { path: file, app: "/bin/sh" }), 422, '"app" is not part of an open request: send "path" only.');
     await refused(s.c.post("/api/open-local", {}), 422, /"path" is required/);
-    await refused(s.open(file), 422, "dp could not start open to open the file (ENOENT).");
+    await refused(s.open(file), 422, "dP could not start open to open the file (ENOENT).");
   });
 });
 
@@ -318,7 +318,7 @@ describe("the checks underneath", () => {
         throw Object.assign(new Error("no"), { code: "EACCES" });
       },
     };
-    await expect(startOpener(throwing, "/a/b.pdf")).rejects.toThrow("dp could not start open to open the file (EACCES).");
+    await expect(startOpener(throwing, "/a/b.pdf")).rejects.toThrow("dP could not start open to open the file (EACCES).");
     let late: ((e: Error) => void) | null = null;
     const child: ChildLike = {
       once: (_e, l) => {
@@ -375,7 +375,7 @@ describe("the checks underneath", () => {
   it("the lists: the never list shares nothing with what opens, the editor's list or BMO's; every never type has its reason", () => {
     for (const ext of [...OPEN_BUILT_IN, ...SOURCE_TEXT, ...PICK_TEXT]) expect(NEVER_OPEN, ext).not.toContain(ext);
     for (const ext of ["app", "exe", "command", "sh", "py", "js", "html", "svg", "xml", "docm", "xlsm", "zip", "dmg", "pkg", "jar", "lnk", "webloc", "desktop", "terminal", "workflow", "scpt", "pem"])
-      expect(neverReason(ext), ext).toMatch(new RegExp(`^dp never opens \\.${ext} files: .+\\.$`));
+      expect(neverReason(ext), ext).toMatch(new RegExp(`^dP never opens \\.${ext} files: .+\\.$`));
     expect(neverReason("pdf")).toBeNull();
     expect(neverReason("SH")).toBe(neverReason("sh"));
     expect([...NEVER_OPEN]).toEqual([...NEVER_OPEN].sort());

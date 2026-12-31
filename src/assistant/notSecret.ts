@@ -128,7 +128,7 @@ export function writeNotSecret(projectRoot: string, entries: BmoNotSecretEntry[]
   if (!st) fs.mkdirSync(dir, { mode: 0o700 });
   const file = notSecretPath(projectRoot);
   try {
-    if (fs.lstatSync(file).isSymbolicLink()) throw new Error(`${NOT_SECRET_REL} is a link; dp does not write through it.`);
+    if (fs.lstatSync(file).isSymbolicLink()) throw new Error(`${NOT_SECRET_REL} is a link; dP does not write through it.`);
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
   }

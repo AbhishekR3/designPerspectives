@@ -51,7 +51,7 @@ describe("the head line", () => {
   });
 });
 
-describe("when dp cannot look at the code", () => {
+describe("when dP cannot look at the code", () => {
   const problem = words.NO_CODE_HERE;
   const rows = [row("a", "not-checked", { why: problem }), row("b", "none", { why: words.NOT_BUILT })];
 
@@ -90,7 +90,7 @@ describe("a row", () => {
   it("says how many code files, the day, and that it was not built here", () => {
     expect(page.aboutText(row("a", "current"))).toBe("3 code files · built 2026-12-01");
     expect(page.aboutText(row("a", "changed", { files: 1, here: false }))).toBe("1 code file · built 2026-12-01 · not built on this computer");
-    expect(page.aboutText(row("a", "current", { files: 1, unknown: { files: 2, endings: [[".vue", 2]] } }))).toBe("1 code file · 2 files of types dp does not read (.vue) · built 2026-12-01");
+    expect(page.aboutText(row("a", "current", { files: 1, unknown: { files: 2, endings: [[".vue", 2]] } }))).toBe("1 code file · 2 files of types dP does not read (.vue) · built 2026-12-01");
     // One that is not there was not built anywhere.
     for (const state of ["none", "closed", "unreadable"] as const) {
       expect(page.aboutText(row("a", state)), state).toBe("");
@@ -104,7 +104,7 @@ describe("a row", () => {
     expect(page.whyText(row("a", "none", { why: words.NOT_BUILT }))).toBe("");
   });
 
-  it("that is up to date needs a look all the same when its file is not as dp wrote it, or a code path leads to nothing", () => {
+  it("that is up to date needs a look all the same when its file is not as dP wrote it, or a code path leads to nothing", () => {
     for (const more of [{ textProblem: "x" }, { why: "x" }]) {
       const rows = many(1, 60).map((r) => (r.id === "c0-59" ? { ...r, ...more } : r));
       expect([shownIds(rows), said(rows)]).toEqual([["c0", "c0-59"], "2 of 61 parts are shown: what needs a look, and the containers."]);
@@ -113,11 +113,11 @@ describe("a row", () => {
     expect(said(old)).toBe("2 of 61 parts are shown: those with something else to look at, and the containers.");
   });
 
-  it("names five endings of files dp does not know, says when there are more, and one file is of one type", () => {
+  it("names five endings of files dP does not know, says when there are more, and one file is of one type", () => {
     const of = (files: number, ...endings: string[]): string => words.unknownText({ files, endings: endings.map((e) => [e, 1]) });
-    expect(of(1, ".vue")).toBe("1 file of a type dp does not read (.vue)");
-    expect(of(6, ".a", ".b", ".c", ".d", ".e", ".f")).toBe("6 files of types dp does not read (.a, .b, .c, .d, .e and others)");
-    expect(of(3)).toBe("3 files of types dp does not read");
+    expect(of(1, ".vue")).toBe("1 file of a type dP does not read (.vue)");
+    expect(of(6, ".a", ".b", ".c", ".d", ".e", ".f")).toBe("6 files of types dP does not read (.a, .b, .c, .d, .e and others)");
+    expect(of(3)).toBe("3 files of types dP does not read");
   });
 
   it("with an accepted summary that is not shown needs a look, and the files of several are counted from the eleventh on", () => {
@@ -126,7 +126,7 @@ describe("a row", () => {
     expect(said(rows.map((r) => ({ ...r, state: "changed" as const })))).toBe("2 of 61 parts are shown: those with a summary to look at, and the containers.");
     const files = Array.from({ length: 12 }, (_, i) => `p${i}.summary.md`);
     expect(words.hiddenSummaries(true, files.slice(0, 2))).toMatch(/^The accepted summaries name a path .* sends them: \S+p0\.summary\.md and \S+p1\.summary\.md\. /);
-    expect(words.hiddenSummaries(false, files)).toMatch(/p9\.summary\.md and 2 more\. dp leaves them there/);
+    expect(words.hiddenSummaries(false, files)).toMatch(/p9\.summary\.md and 2 more\. dP leaves them there/);
   });
 
   it("names its part in the button's name", () => {
@@ -145,7 +145,7 @@ describe("a row", () => {
 });
 
 describe("what a build is asked for", () => {
-  it("is what is out of date, missing or closed, and not what dp cannot check or read", () => {
+  it("is what is out of date, missing or closed, and not what dP cannot check or read", () => {
     const rows = STATES.map((s) => row(s, s));
     expect(page.dueOf(rows)).toEqual({ label: "Build the 3 out of date or not built", body: { ids: ["none", "changed", "closed"] } });
     expect(page.dueOf([row("a", "current"), row("b", "not-checked"), row("c", "unreadable")])).toBeNull();
@@ -379,9 +379,9 @@ describe("summaries", () => {
   it("where no part is left, says that some are not checked, as far as they would be ones to ask about", () => {
     const rows = [row("a", "current"), row("b", "not-checked"), row("c", "not-checked"), ...withSummary([row("d", "not-checked")], ["d"], "accepted")];
     const none = (from: string, ...asked: string[]) => page.noneLeftText(rows, from, new Set(asked));
-    expect(none("a")).toMatch(/^dp has not checked 2 parts yet, so there may be more/);
-    expect(none("a", "b")).toMatch(/^dp has not checked 1 part yet, /);
-    expect(none("c")).toMatch(/^dp has not checked 1 part yet, /);
+    expect(none("a")).toMatch(/^dP has not checked 2 parts yet, so there may be more/);
+    expect(none("a", "b")).toMatch(/^dP has not checked 1 part yet, /);
+    expect(none("c")).toMatch(/^dP has not checked 1 part yet, /);
     expect([none("b", "c"), page.noneLeftText([row("a", "current"), row("b", "none")], "a", new Set())]).toEqual([page.NONE_LEFT, page.NONE_LEFT]);
   });
 
@@ -415,7 +415,7 @@ describe("summaries", () => {
     }
   });
 
-  it("says who asked for one that waits, and which model wrote it, as far as dp knows", () => {
+  it("says who asked for one that waits, and which model wrote it, as far as dP knows", () => {
     expect(page.askedText({ by: "Ada", model: "m1" }, "Dec 1")).toBe("Asked for by Ada on Dec 1. Written by m1.");
     expect(page.askedText({ by: null, model: null }, "Dec 1")).toBe("Asked for on Dec 1.");
     expect([null, "proposed", "accepted"].map((state) => page.askLabel({ summary: state === null ? null : { state: state as DigestSummary["state"] } }))).toEqual([
@@ -429,6 +429,6 @@ describe("summaries", () => {
     expect(page.introText(true)).toBe(`${page.introText(false)} Open one to read it, or to have BMO write a summary of it.`);
     expect(page.introText(false)).not.toMatch(/summar/);
     expect(page.askHint(null)).toMatch(/Only a summary that a person accepts goes into the project's files/);
-    expect(page.askHint(page.NOT_KEPT)).toMatch(/dp does not keep it\.$/);
+    expect(page.askHint(page.NOT_KEPT)).toMatch(/dP does not keep it\.$/);
   });
 });

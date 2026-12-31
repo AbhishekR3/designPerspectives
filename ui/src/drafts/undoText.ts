@@ -69,11 +69,11 @@ export const stepRefusal = (state: Pick<AppState, "stepNeedsApply" | "me">, way:
 
 /** Said once when files changed outside dp ended the undo history with an apply in it. */
 export const lostApplyText = ({ what, before, copy }: LostApply): string =>
-  `Files of the model were changed outside dp, so ${what}${before ? ` and ${plural(before, "apply", "applies")} before it` : ""} cannot be undone here any more.${copy ? `\nA copy of what it took away is in ${copy}. The file apply.json there says how to bring it back by hand.` : ""}`;
+  `Files of the model were changed outside dP, so ${what}${before ? ` and ${plural(before, "apply", "applies")} before it` : ""} cannot be undone here any more.${copy ? `\nA copy of what it took away is in ${copy}. The file apply.json there says how to bring it back by hand.` : ""}`;
 
 /** How long a draft that goes, and the code files, can come back: `APPLIES_KEPT` of core/recovery.ts. */
 const LAST = "this is one of the last 5 applies.";
-const WHILE = `as long as dp keeps running, no file of the model is changed outside dp, and ${LAST}`;
+const WHILE = `as long as dP keeps running, no file of the model is changed outside dP, and ${LAST}`;
 
 /**
  * Said before an apply: what becomes of the draft, in a sentence, and behind "What Undo brings back" the rest.
@@ -88,7 +88,7 @@ function undoWords(held: boolean, writesCode: boolean): { draft: string; back: s
   if (held)
     return {
       draft: `${writesCode ? "The code edits are written to the code folder. " : ""}The draft is not deleted.`,
-      back: `Undo brings back the model, the draft as it was and the comments deleted with it, as long as dp keeps running and no file of the model is changed outside dp.${writesCode ? ` The code files that nobody changed since come back too, while ${LAST}` : ""}`,
+      back: `Undo brings back the model, the draft as it was and the comments deleted with it, as long as dP keeps running and no file of the model is changed outside dP.${writesCode ? ` The code files that nobody changed since come back too, while ${LAST}` : ""}`,
     };
   if (writesCode)
     return {

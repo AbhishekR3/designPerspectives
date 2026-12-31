@@ -238,7 +238,7 @@ export function registerReviews(app: Hono, ctx: Ctx): void {
       const item = byId.get(id);
       if (!item) {
         const unchecked = run.notChecked.find((n) => n.rules.includes(ruleOf(id)));
-        if (unchecked) throw new HttpError(409, `dp could not look at one of the findings again, so the review was not started. ${unchecked.reason}`);
+        if (unchecked) throw new HttpError(409, `dP could not look at one of the findings again, so the review was not started. ${unchecked.reason}`);
         throw new HttpError(409, "One of the findings is gone: it was fixed, its rule was switched off, or the model or the code changed. Load the choices again.");
       }
       const { finding } = item;

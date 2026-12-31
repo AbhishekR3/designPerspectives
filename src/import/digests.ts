@@ -382,7 +382,7 @@ async function ignoredOf(project: Project, paths: readonly string[], slices: Sli
     try {
       for (const f of gitIgnored(project.codeRoot!, paths.slice(at, at + IGNORED_AT_ONCE))) ignored.add(f);
     } catch (e) {
-      logError("Git could not say which files it ignores, so dp cannot tell which files belong into the digests", e);
+      logError("Git could not say which files it ignores, so dP cannot tell which files belong into the digests", e);
       throw new DigestsRefused(words.GIT_CANNOT_SAY);
     }
     await slices.breathe();
@@ -897,7 +897,7 @@ export async function digestStates(project: Project, o: LookOptions = {}): Promi
   } catch (e) {
     // A look has no answer to give when nobody waits, and one sentence when something on the disk is not as it should be.
     problem = e instanceof ModelError ? e.message : words.cannotRead(codeOf(e));
-    if (!(e instanceof ModelError)) logError("dp could not look at the digests", e);
+    if (!(e instanceof ModelError)) logError("dP could not look at the digests", e);
   }
   if (rows.length < asked.length) rows = asked.map(rowAt);
   return {
@@ -990,7 +990,7 @@ async function hiddenOnes(shelf: DigestShelf, ids: Iterable<string>, slices: Sli
   const out = { closed: [] as string[], notDps: [] as string[] };
   for (const id of shelf.dir === null ? [] : ids) {
     const there = acceptedIn(shelf.dir!, id);
-    if (there === "not dp's") out.notDps.push(acceptedFile(id));
+    if (there === "not dP's") out.notDps.push(acceptedFile(id));
     else if (there !== "none" && shelf.namesClosed(there.text)) out.closed.push(acceptedFile(id));
     await slices.breathe();
   }

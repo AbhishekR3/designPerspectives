@@ -49,7 +49,7 @@ export function FollowedSection({ d, state, canEdit, followed, onReveal }: { d: 
         {named && !dp && !followed.error && <p className="muted">Checking…</p>}
         {dp && (
           <p data-testid="decision-followed-dp" data-state={dp.state}>
-            <span className="muted">dp&apos;s own check: </span>
+            <span className="muted">dP&apos;s own check: </span>
             {isViolated(dp) && <Icon name="warning" size={13} />} {followedText(dp)}
           </p>
         )}
@@ -62,7 +62,7 @@ export function FollowedSection({ d, state, canEdit, followed, onReveal }: { d: 
       ) : !dp ? (
         followed.error && (
           <p className="error-text" role="alert">
-            Could not ask what dp finds: {followed.error}{" "}
+            Could not ask what dP finds: {followed.error}{" "}
             <button
               type="button"
               className="small"
@@ -104,7 +104,7 @@ export function FollowedSection({ d, state, canEdit, followed, onReveal }: { d: 
           )}
           {dp.reasons.length > 0 && (
             <>
-              <span className="muted small">What dp could not check</span>
+              <span className="muted small">What dP could not check</span>
               <ul>
                 {dp.reasons.map((r, i) => (
                   <li key={i}>{r}</li>

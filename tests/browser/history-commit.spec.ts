@@ -121,7 +121,7 @@ test.describe("the panel on the History page", () => {
     await expect(dialog.getByTestId("gitcommit-where")).toContainText("Branch main.");
     await expect(dialog.getByTestId("gitcommit-author")).toContainText("Ann Example <ann@example.com>");
     await expect(dialog.getByTestId("gitcommit-files")).toContainText("in architecture/ to commit");
-    const rest = dialog.getByRole("group", { name: "What dp adds to the message" });
+    const rest = dialog.getByRole("group", { name: "What dP adds to the message" });
     await expect(rest).toHaveText("Changes: 1 added, 0 changed, 0 removed\n+ system Payments");
 
     await title.fill("Payments joins");
@@ -246,7 +246,7 @@ test.describe("programs that the repository names", () => {
       hook(server.root, "exit 0");
       await openPanel(page, server);
       await expect(panel(page).getByTestId("gitcommit-programs")).toContainText("Hook pre-commit");
-      await expect(panel(page).getByTestId("gitcommit-accept-elsewhere")).toContainText("Someone with the permission to run the hub must accept them on the computer that runs dp");
+      await expect(panel(page).getByTestId("gitcommit-accept-elsewhere")).toContainText("Someone with the permission to run the hub must accept them on the computer that runs dP");
       await expect(panel(page).getByTestId("gitcommit-accept")).toHaveCount(0);
       await expect(panel(page).getByTestId("gitcommit-elsewhere")).toHaveCount(0);
       await expect(panel(page).getByTestId("gitcommit-confirm")).toHaveAttribute("aria-disabled", "true");
@@ -303,8 +303,8 @@ test.describe("commit when a draft is applied", () => {
 
     await page.goto(server.url);
     await openApply(page, id);
-    await expect(page.getByTestId("apply-commit")).toHaveText("dp will commit this on the branch main.");
-    await expect(page.getByTestId("apply-confirm")).toHaveAccessibleDescription("dp will commit this on the branch main.");
+    await expect(page.getByTestId("apply-commit")).toHaveText("dP will commit this on the branch main.");
+    await expect(page.getByTestId("apply-confirm")).toHaveAccessibleDescription("dP will commit this on the branch main.");
     await page.getByTestId("apply-confirm").click();
 
     await waitUntil(async () => commits(server.root) === 2);
@@ -338,7 +338,7 @@ test.describe("commit when a draft is applied", () => {
     await page.getByTestId("apply-confirm").click();
 
     const result = page.getByRole("dialog", { name: 'Applied "Add payments"' });
-    await expect(result.getByTestId("apply-commit-result")).toContainText("The draft is applied, but dp did not commit it. Git, or a hook of this repository, refused the commit.");
+    await expect(result.getByTestId("apply-commit-result")).toContainText("The draft is applied, but dP did not commit it. Git, or a hook of this repository, refused the commit.");
     await expect(result.getByRole("group", { name: "What git or the hook printed" })).toHaveText("the check found a problem");
     await expect(result.getByTestId("apply-result-done")).toBeFocused();
     expect(await applied(server)).toBe(true);
@@ -424,7 +424,7 @@ test.describe("a person without the commit permission", () => {
     await page.getByTestId("apply-confirm").click();
     const said = page.getByTestId("apply-commit-result");
     await expect(said).toContainText(/Committed \d+ files? as [0-9a-f]{7} on main\./);
-    await expect(said).toContainText("1 file in the commit is not as dp asked for. A hook of this repository put it in or changed it");
+    await expect(said).toContainText("1 file in the commit is not as dP asked for. A hook of this repository put it in or changed it");
     await expect(page.getByRole("dialog")).not.toContainText("added-by-the-hook");
     await expect(page.getByRole("dialog")).not.toContainText("workspace.json");
     expect(filesIn(server.root)).toContain("added-by-the-hook.txt");

@@ -106,7 +106,7 @@ test.describe("with the demo's threads", () => {
         return k ? { key: k, value: JSON.parse(localStorage.getItem(k)!) } : null;
       }),
     );
-    expect(rec.key).toMatch(/^dp\.notices:[0-9a-f]+$/);
+    expect(rec.key).toMatch(/^dP\.notices:[0-9a-f]+$/);
     expect(rec.value).toMatchObject({ v: 1 });
     expect(Object.keys(rec.value.seen).sort()).toEqual([...DEMO_SUBJECTS].sort());
     expect(Object.keys(rec.value.dismissed)).toEqual([T1]);

@@ -63,9 +63,9 @@ export interface Check {
 }
 
 /** Why what needs the model's index did not run. */
-export const SHARED_ID = "Two objects of the model share an ID, so dp cannot tell its objects apart.";
+export const SHARED_ID = "Two objects of the model share an ID, so dP cannot tell its objects apart.";
 /** Why nothing about decisions is known when their folder is there and cannot be listed. */
-export const DECISIONS_UNLISTED = "dp cannot list the folder of the decisions, so nothing they say was checked.";
+export const DECISIONS_UNLISTED = "dP cannot list the folder of the decisions, so nothing they say was checked.";
 
 /** What decision files that cannot be read leave open. */
 export function decisionsUnread(files: readonly string[]): string {
@@ -328,7 +328,7 @@ export function unknownSettings(settings: RulesSettings): FindingsRun["notChecke
   if (!names.length) return [];
   const more = names.length > UNKNOWN_SHOWN ? ` and ${names.length - UNKNOWN_SHOWN} more` : "";
   const [does, wrote] = names.length === 1 ? ["it does", "it, or it has a typing slip"] : ["they do", "them, or they have typing slips"];
-  const reason = `The rules of this project name ${names.slice(0, UNKNOWN_SHOWN).join(", ")}${more}, which this version of dp does not know, so ${does} nothing here. A newer dp wrote ${wrote}.`;
+  const reason = `The rules of this project name ${names.slice(0, UNKNOWN_SHOWN).join(", ")}${more}, which this version of dP does not know, so ${does} nothing here. A newer dP wrote ${wrote}.`;
   return [{ rules: rules.slice(0, UNKNOWN_SHOWN), reason }];
 }
 
@@ -674,7 +674,7 @@ export function bottlenecks(idx: Index, opts: { maxSteps?: number; dependents?: 
       target: { type: "element", id },
       facts: [],
       title,
-      detail: `${who} This is a suggested risk, not a proven bug: when it is slow or down, all of them may be. dp suggests a container or software system that ${limit} or more other containers and software systems have a line to; a component's line counts for its container, and people do not count.`,
+      detail: `${who} This is a suggested risk, not a proven bug: when it is slow or down, all of them may be. dP suggests a container or software system that ${limit} or more other containers and software systems have a line to; a component's line counts for its container, and people do not count.`,
       evidence: [
         ...direct.map((element) => {
           const n = lines.get(element)!;

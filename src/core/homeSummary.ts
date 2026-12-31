@@ -224,7 +224,7 @@ export function projectCard(p: HomeProject, hidden: readonly HiddenOf[] = []): C
   } catch (e) {
     // Everybody who can open the project reads the card, and the message can name a path of this computer.
     logError(`The home page could not read the project "${p.id}":`, e);
-    const problem = "dp stopped while it read this project. The server log says why.";
+    const problem = "dP stopped while it read this project. The server log says why.";
     return { card: errorCard(p, problem), problem, decisions: [], texts: NO_TEXTS, main: null };
   }
 }

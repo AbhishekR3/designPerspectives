@@ -79,7 +79,7 @@ function aroundOf(ctx: Ctx, c: Context): PushAsk["around"] {
       roots: projects.map((p) => p.root),
       projects: mine.filter((p) => p.rights !== null).map((p) => p.id),
       mayNot: all.length
-        ? `A push sends everything in this repository, and it holds more than this project: you also need the permission ${all.join(", and ")}. Someone who has that can push, or anybody with \`dp push\` on the computer that runs dp.`
+        ? `A push sends everything in this repository, and it holds more than this project: you also need the permission ${all.join(", and ")}. Someone who has that can push, or anybody with \`dp push\` on the computer that runs dP.`
         : null,
     };
   };
@@ -97,7 +97,7 @@ export function registerPush(app: Hono, ctx: Ctx): void {
     try {
       return ask();
     } catch (e) {
-      logError("dp could not read its saved credentials:", e);
+      logError("dP could not read its saved credentials:", e);
       return failed();
     }
   };

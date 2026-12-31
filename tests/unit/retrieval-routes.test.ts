@@ -161,7 +161,7 @@ describe("GET /api/bmo/command", () => {
     expect(slash).toEqual(plain);
     expect(free).toEqual({ ...plain, searchedInstead: true });
     expect(plain).toMatchObject({ command: "find", found: true, searchedInstead: false, hits: [] });
-    expect(plain.lines.map((l) => l.text)).toEqual(["Nothing in the model, its records and dp's docs has these words.", "In files", `${ZEBRA}, line 2 (zebra_marker) — def zebra_marker():`]);
+    expect(plain.lines.map((l) => l.text)).toEqual(["Nothing in the model, its records and dP's docs has these words.", "In files", `${ZEBRA}, line 2 (zebra_marker) — def zebra_marker():`]);
   });
 
   it("nothing found anywhere is said once, with no heading", async () => {
@@ -230,7 +230,7 @@ describe("GET /api/bmo/command", () => {
 });
 
 describe("a GET writes nothing", () => {
-  it("not in the project, nor in dp's own folder, however often it is asked and whoever asks", async () => {
+  it("not in the project, nor in dP's own folder, however often it is asked and whoever asks", async () => {
     const dir = project();
     const own = process.env.XDG_CONFIG_HOME!;
     fs.rmSync(path.join(own, "dp"), { recursive: true, force: true });
@@ -409,7 +409,7 @@ describe("a search that is cut says so", () => {
   });
 });
 
-describe("a folder with more files than dp lists", () => {
+describe("a folder with more files than dP lists", () => {
   /** `n` pictures and a file that has the word, the last of all. */
   const search = async (n: number): Promise<FindFiles> => {
     const root = tmpDir();
@@ -430,7 +430,7 @@ describe("a folder with more files than dp lists", () => {
 
 describe("a project removed from its hub", () => {
   it.each([
-    ["with the whole folder dp made", true],
+    ["with the whole folder dP made", true],
     ["with its architecture/ and .dp/, while the code stays", false],
   ])("%s, while a search of it runs: the search ends, and its .dp/ does not come back", async (_, madeByDp) => {
     vi.spyOn(console, "error").mockImplementation(() => {});

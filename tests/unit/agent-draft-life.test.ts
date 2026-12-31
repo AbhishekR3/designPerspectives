@@ -182,7 +182,7 @@ describe("the life of a draft", () => {
   });
 });
 
-it("a flow that lost a step with the agent's removal does not get it back when a person removed an end of that line since, and dp says so in place of doing nothing", async () => {
+it("a flow that lost a step with the agent's removal does not get it back when a person removed an end of that line since, and dP says so in place of doing nothing", async () => {
   const w = world();
   w.id = (await ok(w.person.post("/api/drafts", { title: "Steps" }))).id;
   const gone = await w.propose([remove("orders--vault")]);
@@ -564,7 +564,7 @@ describe("random lives of a draft", () => {
     if (SEEDS >= 8) expect(Object.fromEntries(often.map((k) => [k, (count[k] ?? 0) >= 3]))).toEqual(Object.fromEntries(often.map((k) => [k, true])));
   });
 
-  it("never have a change that dp says it took out when it did nothing", () => {
+  it("never have a change that dP says it took out when it did nothing", () => {
     expect(untrue).toEqual([]);
   });
 });

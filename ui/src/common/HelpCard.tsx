@@ -123,7 +123,7 @@ function HelpSearch({ q, setQ, children }: { q: string; setQ(q: string): void; c
   return (
     <>
       <div className="help-search">
-        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search dp's help" aria-label="Search dp's help" data-testid="help-search" />
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search dP's help" aria-label="Search dP's help" data-testid="help-search" />
         {problem && (
           <p className="muted small" role="status" data-testid="help-search-problem">
             {problem}
@@ -262,7 +262,7 @@ export function HelpCard({
       {!view && !q.trim() && place === "server" && <p className="help-foot muted">Open a project to read how to work on its diagrams, and the keys.</p>}
       {!view && dp && (
         <p className="help-foot muted" data-testid="help-version">
-          dp {dp}
+          dP {dp}
         </p>
       )}
       {view && (

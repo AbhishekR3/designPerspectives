@@ -243,7 +243,7 @@ describe("choosing the code folder", () => {
     expect(lines()).toEqual([]);
   });
 
-  it("waits for git: refused while dp runs it in the project's repository, or in the one of the code", async () => {
+  it("waits for git: refused while dP runs it in the project's repository, or in the one of the code", async () => {
     const dir = hubDir();
     const { here } = serveHub(dir);
     const before = hubText(dir);
@@ -252,7 +252,7 @@ describe("choosing the code folder", () => {
       let end = (): void => undefined;
       const job = gitJob(real(path.join(repo, ".git")), () => new Promise<void>((resolve) => (end = resolve)));
       const r = await here.patch(SHOP, { codeRoot: "code" });
-      expect([r.status, r.json().detail], repo).toEqual([409, "dp is running git in this repository at the moment. The code folder was not changed. Try again when that has ended."]);
+      expect([r.status, r.json().detail], repo).toEqual([409, "dP is running git in this repository at the moment. The code folder was not changed. Try again when that has ended."]);
       if (repo.endsWith("shop")) expect((await here.delete(SHOP)).status).toBe(409);
       end();
       await job;
@@ -304,10 +304,10 @@ describe("a hub.json that came with a clone", () => {
     const { c, here, far } = serveHub(dir);
     const [admin, engineer] = [await c.as("architect"), await c.as("engineer")];
     const tree = await on(engineer, "shop").get("/api/code/tree", { path: "" });
-    expect([tree.status, tree.json().detail]).toEqual([422, "The code folder of this project cannot be used. Nobody has confirmed this folder on the computer that runs dp."]);
+    expect([tree.status, tree.json().detail]).toEqual([422, "The code folder of this project cannot be used. Nobody has confirmed this folder on the computer that runs dP."]);
     const state = await on(engineer, "shop").get("/api/state");
     expect(state.json()).toMatchObject({ codeRoot: null, codeOff: tree.json().detail });
-    expect(await problemOf(admin)).toBe(`Nobody has confirmed the folder ${repo} on the computer that runs dp.`);
+    expect(await problemOf(admin)).toBe(`Nobody has confirmed the folder ${repo} on the computer that runs dP.`);
     expect(await problemOf(engineer)).toBe(FOR_OTHERS);
     for (const r of [state, await engineer.get("/api/hub"), await engineer.get("/api/home")]) expect(r.text).not.toContain(path.basename(path.dirname(repo)));
 
@@ -315,7 +315,7 @@ describe("a hub.json that came with a clone", () => {
     const farAdmin = await far.as("architect");
     expect((await farAdmin.patch(SHOP, { codeRoot: repo })).status).toBe(403);
     const mine = await here.as("architect");
-    expect(await settings(mine)).toMatchObject({ codeRoot: repo, codeFolder: repo, problem: "Nobody has confirmed this folder on the computer that runs dp.", toConfirm: true, anywhere: true });
+    expect(await settings(mine)).toMatchObject({ codeRoot: repo, codeFolder: repo, problem: "Nobody has confirmed this folder on the computer that runs dP.", toConfirm: true, anywhere: true });
     const after = await ok(mine.patch(SHOP, { codeRoot: repo }));
     expect(after.problem).toBeNull();
     expect(after).not.toHaveProperty("toConfirm");
@@ -377,7 +377,7 @@ describe("a hub.json that came with a clone", () => {
     quiet();
     const { id } = await ok(shop.post("/api/drafts", { title: "Plan" }));
     const draft = shop.header("X-DP-Model", `draft:${id}`);
-    const why = "The code folder of this project cannot be used. Nobody has confirmed this folder on the computer that runs dp.";
+    const why = "The code folder of this project cannot be used. Nobody has confirmed this folder on the computer that runs dP.";
     for (const [name, r] of Object.entries({
       read: await shop.get("/api/code/file", { path: "src/main.ts" }),
       plan: await draft.post("/api/code/file", { path: "src/new.ts", content: "x\n" }),
@@ -399,7 +399,7 @@ describe("a hub.json that came with a clone", () => {
   });
 });
 
-describe("while dp runs", () => {
+describe("while dP runs", () => {
   /** A draft of "shop" that plans a new code file. */
   async function plannedDraft(c: Client): Promise<{ id: string; apply: () => ReturnType<Client["post"]> }> {
     const shop = on(c, "shop");
@@ -577,7 +577,7 @@ describe("removing a project", () => {
     return folder;
   }
 
-  it("takes a history that dp made and that holds nothing else, after the person said which one", async () => {
+  it("takes a history that dP made and that holds nothing else, after the person said which one", async () => {
     const dir = hubDir();
     const { c } = serveHub(dir);
     const folder = await owned(c, dir);
@@ -667,7 +667,7 @@ describe("removing a project", () => {
           writeHubFile(dir, { ...f, projects: [...f.projects, { id: "mine", path: "mine" }] });
         },
       },
-      "git that dp runs there": { change: (_, folder) => void gitJob(real(path.join(folder, ".git")), () => new Promise<void>((resolve) => jobs.push(resolve))) },
+      "git that dP runs there": { change: (_, folder) => void gitJob(real(path.join(folder, ".git")), () => new Promise<void>((resolve) => jobs.push(resolve))) },
     };
     for (const [what, { made, change }] of Object.entries(changes)) {
       const dir = hubDir();
@@ -733,7 +733,7 @@ describe("removing a project that has its code folder in its own folder", () => 
     return { dir, c, folder, shown, remove: () => ok(c.req("DELETE", "/api/hub/projects/mine", { deleteFiles: true, paths: shown.paths })) };
   }
 
-  it("keeps the folder and the code, though dp made the folder, and says which code folder it is", async () => {
+  it("keeps the folder and the code, though dP made the folder, and says which code folder it is", async () => {
     const { folder, shown, remove } = await withCode("mine/code");
     expect(shown).toMatchObject({ madeByDp: true, whole: false, codeInside: "mine/code", paths: ["mine/architecture"], refused: null });
     expect(await remove()).toMatchObject({ deleted: ["mine/architecture"], failed: [] });
@@ -784,7 +784,7 @@ describe("removing a project that has its code folder in its own folder", () => 
     const f = readHubFile(dir);
     writeHubFile(dir, { ...f, projects: f.projects.map((p) => (p.id === "mine" ? { ...p, codeRoot: "mine/architecture/code" } : p)) });
     const shown = (await ok(c.get("/api/hub/projects/mine/removal"))) as ProjectRemovalPreview;
-    expect(shown).toMatchObject({ whole: false, paths: [], refused: expect.stringMatching(/The project's code folder .*code is in .*architecture, and dp does not delete code\./) });
+    expect(shown).toMatchObject({ whole: false, paths: [], refused: expect.stringMatching(/The project's code folder .*code is in .*architecture, and dP does not delete code\./) });
     expect((await c.req("DELETE", "/api/hub/projects/mine", { deleteFiles: true, paths: ["mine/architecture"] })).status).not.toBe(200);
     expect(fs.existsSync(path.join(folder, "architecture", "code", "main.ts"))).toBe(true);
   });
@@ -853,7 +853,7 @@ describe("the command line", () => {
     const repo = repoDir();
     const dir = hubDir({ codeRoot: repo });
     const shop = path.join(dir, "shop");
-    expect(codeFromHub(shop)).toMatchObject({ code: { kind: "off" }, note: `No code: Nobody has confirmed the folder ${repo} on the computer that runs dp.` });
+    expect(codeFromHub(shop)).toMatchObject({ code: { kind: "off" }, note: `No code: Nobody has confirmed the folder ${repo} on the computer that runs dP.` });
     expect(acceptHubCode(dir)).toEqual({ lines: [`shop: ${repo} (new)`], refused: false });
     expect(codeFromHub(shop)).toEqual({ code: { kind: "folder", real: repo }, note: `Code: ${repo}, as ${path.join(real(dir), HUB_FILE)} says.` });
     // Its own folder needs no word, also when it is named.
@@ -867,7 +867,7 @@ describe("the command line", () => {
     fs.writeFileSync(path.join(dir, HUB_FILE), JSON.stringify({ ...f, projects: [...f.projects, { id: "Bad ID", path: "x" }] }));
     expect(codeFromHub(shop)).toMatchObject({ code: { kind: "off", problem: { text: expect.stringContaining('Project ID "Bad ID"') } } });
     fs.writeFileSync(path.join(dir, HUB_FILE), "{ not json");
-    expect(codeFromHub(shop)).toMatchObject({ code: { kind: "own" }, note: expect.stringMatching(/^dp cannot read .*hub\.json, so it does not know/) });
+    expect(codeFromHub(shop)).toMatchObject({ code: { kind: "own" }, note: expect.stringMatching(/^dP cannot read .*hub\.json, so it does not know/) });
     // A hub.json of some other program says nothing.
     fs.writeFileSync(path.join(dir, HUB_FILE), '{"port": 1}');
     expect(codeFromHub(shop)).toEqual({ code: { kind: "own" }, note: null });

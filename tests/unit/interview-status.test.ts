@@ -236,7 +236,7 @@ describe("with a plan made by hand", () => {
       expect(problem()).toMatch(/^The intake has problems, so answers are not saved: depth /);
       fs.rmSync(intakePath(dir));
       fs.mkdirSync(intakePath(dir));
-      expect(problem()).toBe("architecture/import/intake.json cannot be read, so dp does not write over it: it is not a file. Fix or remove that file, then try again.");
+      expect(problem()).toBe("architecture/import/intake.json cannot be read, so dP does not write over it: it is not a file. Fix or remove that file, then try again.");
       fs.writeFileSync(interviewPath(dir), "{");
       expect(problem()).toMatch(/^architecture\/import\/interview\.json cannot be read/);
       const l = loadInterview(project, drafts);
@@ -302,7 +302,7 @@ describe("with a plan made by hand", () => {
       expect(tree(dir)).toEqual(before);
     });
 
-    it("looks for a file only where dp may look", () => {
+    it("looks for a file only where dP may look", () => {
       const { dir, project, drafts, scan } = shop({ "clients/a.js": "export const s = 1;\n" });
       fs.mkdirSync(path.dirname(intakePath(dir)), { recursive: true });
       fs.writeFileSync(intakePath(dir), JSON.stringify({ schemaVersion: 1, mustNotOpen: ["clients/"] }));
@@ -410,7 +410,7 @@ describe("with a plan made by hand", () => {
 describe("with the real plan", () => {
   const cardsOf = (l: ReturnType<typeof loadInterview>) => new Map(l.plan!.sections.flatMap((s) => s.cards.map((c) => [c.id, c] as const)));
 
-  it("takes everything dp backs in one save, and the same save again writes nothing", () => {
+  it("takes everything dP backs in one save, and the same save again writes nothing", () => {
     const { dir, project, drafts, scan } = shop();
     scan();
     const open = [...cardsOf(loadInterview(project, drafts)).values()].filter((c) => c.backed && c.state === "open");
@@ -678,13 +678,13 @@ describe("what BMO would read", () => {
   });
 });
 
-describe("an intake.json dp cannot read", () => {
+describe("an intake.json dP cannot read", () => {
   it("is never written over; one with problems is, as that is how a person mends it", () => {
     const dir = tmpDir();
     const f = intakePath(dir);
     expect(unreadableFile(f)).toBeNull();
     fs.mkdirSync(f, { recursive: true });
-    expect(() => writeIntake(dir, {})).toThrow(/intake\.json cannot be read, so dp does not write over it: it is not a file/);
+    expect(() => writeIntake(dir, {})).toThrow(/intake\.json cannot be read, so dP does not write over it: it is not a file/);
     expect(fs.statSync(f).isDirectory()).toBe(true);
     fs.rmdirSync(f);
     fs.symlinkSync("nowhere.json", f);

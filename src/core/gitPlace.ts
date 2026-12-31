@@ -54,7 +54,7 @@ export interface GitPlace {
 }
 
 const NO_REPOSITORY = "This project is not in a git repository. Run git init in the project folder to start one.";
-const NOT_HERE = "dp works only with a repository whose files are all in its own folder.";
+const NOT_HERE = "dP works only with a repository whose files are all in its own folder.";
 const USE_GIT = "Use git itself for this repository.";
 
 /** The settings of the repository itself, not the person's or the computer's. */
@@ -158,7 +158,7 @@ function linkIn(dir: string): Refused<EitherRefusal> | null {
       const name = `${at}/${e.name}`;
       if (e.isSymbolicLink()) return refused(name);
       if (++looked > LOOKED_MAX)
-        return refuse("too-large", `The repository's .git folder holds more than ${LOOKED_MAX.toLocaleString("en")} branches and logs, too many for dp to look through for links. ${USE_GIT}`);
+        return refuse("too-large", `The repository's .git folder holds more than ${LOOKED_MAX.toLocaleString("en")} branches and logs, too many for dP to look through for links. ${USE_GIT}`);
       if (e.isDirectory()) open.push(name);
     }
   }
@@ -176,14 +176,14 @@ export function gitPlace(root: string): GitPlace | Refused<EitherRefusal> {
     if (top === path.dirname(top)) return refuse("no-repository", NO_REPOSITORY);
     top = path.dirname(top);
   }
-  if (present(path.join(model, ".git"))) return refuse("outside", `The folder ${ARCH_DIR}/ is a git repository of its own. dp works with the repository that holds the whole project folder.`);
+  if (present(path.join(model, ".git"))) return refuse("outside", `The folder ${ARCH_DIR}/ is a git repository of its own. dP works with the repository that holds the whole project folder.`);
   try {
     return inRepository(project, top);
   } catch (e) {
     if (e instanceof GitTimeout) return refuse("failed", e.message);
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return refuse("no-git", "Git is not installed on the computer that runs dp, or dp cannot find it.");
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return refuse("no-git", "Git is not installed on the computer that runs dP, or dP cannot find it.");
     const said = String((e as { stderr?: unknown }).stderr ?? "");
-    if (/unknown option|usage: git/.test(said)) return refuse("no-git", "The git on the computer that runs dp is too old for dp: it needs version 2.26 or later.");
+    if (/unknown option|usage: git/.test(said)) return refuse("no-git", "The git on the computer that runs dP is too old for dP: it needs version 2.26 or later.");
     if (said.includes("dubious ownership")) {
       return refuse("outside", "Git does not trust this repository, because another account owns its folder. Run git status in the project folder: git says there how to allow it.");
     }
@@ -231,7 +231,7 @@ function inRepository(project: string, top: string): GitPlace | Refused<EitherRe
 
   const settings = readSettings(top);
   const own = settings.filter(ofRepository);
-  if (own.some((s) => s.key.startsWith("extensions.") && !knownExtension(s))) return refuse("outside", `This repository uses a form of git that dp does not know. ${USE_GIT}`);
+  if (own.some((s) => s.key.startsWith("extensions.") && !knownExtension(s))) return refuse("outside", `This repository uses a form of git that dP does not know. ${USE_GIT}`);
   // (Git itself does not read these two for a linked work tree: they are those of the repository it belongs to.)
   const worktree = settingOf(own, "core.worktree");
   if (!linked) {
@@ -248,7 +248,7 @@ function inRepository(project: string, top: string): GitPlace | Refused<EitherRe
   if (link !== null) return link;
   const ref = symbolicRef(top);
   const branch = ref?.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : null;
-  if (branch?.includes("\uFFFD")) return refuse("outside", `The name of the branch this repository is on holds characters that dp cannot read. ${USE_GIT}`);
+  if (branch?.includes("\uFFFD")) return refuse("outside", `The name of the branch this repository is on holds characters that dP cannot read. ${USE_GIT}`);
   if (branch !== null && ref !== namedByHead(top, gitDir, settingOf(own, "extensions.refstorage") === "reftable")) {
     return refuse("outside", "This repository is on a name that stands for another branch (a symbolic ref). Switch to the branch itself with git, then try again.");
   }

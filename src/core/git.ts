@@ -103,7 +103,7 @@ const ODD_NAME = /[\x00-\x1f\x7f]/;
 /** What a person is told when a commit's files are not all here. Not which file: a person who sees a part of the project may read it. */
 const notWhole = (sha: string): GitError =>
   new GitError(
-    `The model folder in commit ${short(sha)} cannot be read: the repository was cloned without all its content, and dp downloads nothing. ` +
+    `The model folder in commit ${short(sha)} cannot be read: the repository was cloned without all its content, and dP downloads nothing. ` +
       "To see this version, clone the repository again in full from its original address.",
   );
 

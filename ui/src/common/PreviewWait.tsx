@@ -5,7 +5,7 @@ import { useCodeOff } from "./codeOff";
 
 /** A preview is there sooner than this almost always, and then nothing is said, in milliseconds. */
 const LONG_MS = 3_000;
-export const READING_CODE = "dp is reading the code. The first time after a start this can take a while on a large folder.";
+export const READING_CODE = "dP is reading the code. The first time after a start this can take a while on a large folder.";
 
 /** Its own live region, there and empty from the start: so that only the reason is read out, and once. */
 export function PreviewWait({ className, testId, children }: { className: string; testId: string; children: string }) {

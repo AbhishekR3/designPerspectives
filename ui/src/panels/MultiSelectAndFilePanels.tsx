@@ -338,7 +338,7 @@ function AmbiguousImports({ list, more, onOpenFile, onAsk }: { list: AmbiguousIm
   return (
     <details className="code-ambiguous" data-testid="code-ambiguous">
       <summary>Imports that match several files ({list.length + more})</summary>
-      <p className="muted small">dp does not guess, so no line is drawn for these.</p>
+      <p className="muted small">dP does not guess, so no line is drawn for these.</p>
       <ul>
         {list.map((a) => (
           <li key={`${a.file}:${a.line}:${a.spec}`} data-testid="code-ambiguous-row">

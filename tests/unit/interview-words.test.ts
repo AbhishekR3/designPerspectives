@@ -20,7 +20,7 @@ const SAYS: Readonly<Record<FamilyKey, readonly (readonly [id: string, words: st
   "about:glossary": [["about:glossary", "words of the project"]],
   "about:audience": [["about:audience", "who reads the diagrams"]],
   "about:material": [["about:material", "documents about the system"]],
-  "about:closed": [["about:closed", "files dp must not open"]],
+  "about:closed": [["about:closed", "files dP must not open"]],
   "about:folders": [["about:folders", "folders that were left out"]],
   "about:exclude": [["about:exclude", "folders to leave out"]],
   "c1:system": [[cardIds.system("Stripe"), "system Stripe"]],
@@ -139,7 +139,7 @@ describe("what an answer without a question is about", () => {
 
   it("says so of an ID it does not know", () => {
     for (const id of ["", "c1:", "c1:x", "c1:new:thing", "c2:new:thing", "about:weather", "about:constructor", "bmo:1", "bmo:c2:line:api", "check:", "c2:line:api"])
-      expect(cardWords(id), id).toBe("something dp does not know any more");
+      expect(cardWords(id), id).toBe("something dP does not know any more");
   });
 });
 

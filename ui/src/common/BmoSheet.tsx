@@ -415,7 +415,7 @@ export function BmoSheet({
             onSendAsIs={setAsIs}
             noAll={
               request.into
-                ? "You can leave them hidden. dp keeps BMO's answer in the project, so what goes as it is has to be ticked one by one."
+                ? "You can leave them hidden. dP keeps BMO's answer in the project, so what goes as it is has to be ticked one by one."
                 : request.turn !== undefined
                   ? STORED_ONE_BY_ONE
                   : undefined
@@ -691,7 +691,7 @@ function PreviewView({
       <PreviewMeta preview={preview} />
       {d.provider !== "handoff" && status.backend === "direct" && d.host && (
         <p className="muted small" data-testid="bmo-direct-note">
-          dp sends the prompt and the listed file excerpts to {d.host}
+          dP sends the prompt and the listed file excerpts to {d.host}
           {d.provider === "ollama" || (d.provider === "openai-compatible" && status.credential === null) ? "" : " with your key"}.
         </p>
       )}
@@ -853,7 +853,7 @@ function ImportChoices({ imports, onOpenFile }: { imports: ImportChoice[]; onOpe
           </li>
         ))}
       </ul>
-      <p className="muted small">This is only shown: dp draws no line from it and saves nothing.</p>
+      <p className="muted small">This is only shown: dP draws no line from it and saves nothing.</p>
     </div>
   );
 }
@@ -1050,8 +1050,8 @@ function ResultView({
 /** Where a prompt goes, in words: a handoff goes nowhere by dp; the command backend is a program dp runs here. */
 export function destinationText(preview: BmoPreview): string {
   const d = preview.destination;
-  if (d.provider === "handoff") return "Your own agent or chat app · nothing is sent by dp";
-  if (d.command) return `Your own agent program, run by dp · ${d.model ?? "the command"}`;
+  if (d.provider === "handoff") return "Your own agent or chat app · nothing is sent by dP";
+  if (d.command) return `Your own agent program, run by dP · ${d.model ?? "the command"}`;
   if (d.provider === "claude-code") return ["Claude Code on this computer", d.model].filter(Boolean).join(" · ");
   return [d.provider, d.model, d.host].filter(Boolean).join(" · ");
 }
@@ -1078,7 +1078,7 @@ export function CommandShown({ preview }: { preview: BmoPreview }) {
       <p>
         <code>{c.argv.map(argText).join(" ")}</code>
       </p>
-      <p className="muted small">dp runs this program on the machine dp runs on, with the prompt below on its standard input; no shell. It is stopped after {c.timeoutSeconds} s.</p>
+      <p className="muted small">dP runs this program on the machine dP runs on, with the prompt below on its standard input; no shell. It is stopped after {c.timeoutSeconds} s.</p>
     </div>
   );
 }

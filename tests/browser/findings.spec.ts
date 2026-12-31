@@ -108,7 +108,7 @@ test.describe("the demo", () => {
     await expect(done).toContainText("Mainframe Banking System");
     await expect(done).toContainText("Acknowledged by Sam (architect) on 2026-11-12");
     await expect(done).toContainText("Known. Core banking stays on the mainframe for now");
-    await expect(done).toContainText("What dp could not see");
+    await expect(done).toContainText("What dP could not see");
     const loop = page.locator('[data-section="acknowledged"] [data-rule="structure/cycle"]');
     await expect(loop).toContainText("Internet Banking System");
     await expect(loop).toContainText("Meant to be so.");

@@ -17,7 +17,7 @@ export const TALK_PRIVATE = "Only you see this conversation. It is kept on this 
 export const TALK_ABOUT_MAIN = "You are looking at another version. The talk is always about the main model.";
 export const NOT_SHOWN_TURN = "Your role sees other parts of the project than when this was asked, so it is not shown.";
 export const GONE_ROUND = "This part is not in the main model any more, or your role does not show it. What was said is kept.";
-export const NOT_READ = "dp cannot read what you said here before: the file was changed outside dp, or it was made on another computer. The file is kept, and this talk starts from the beginning.";
+export const NOT_READ = "dP cannot read what you said here before: the file was changed outside dP, or it was made on another computer. The file is kept, and this talk starts from the beginning.";
 export const NO_QUESTIONS_LEFT = "This part has had the most questions there can be.";
 
 export const USE_OFF_REF = "An earlier version from git cannot be changed.";
@@ -222,7 +222,7 @@ export function leftOutText(l: { over: number; repeated: number }): string | nul
   const n = l.over + l.repeated;
   if (!n) return null;
   const why = [l.over ? `${l.over} over the number asked for` : null, l.repeated ? `${l.repeated} asked before` : null].filter(Boolean).join(", ");
-  return `dp left out ${plural(n, "question")}: ${why}.`;
+  return `dP left out ${plural(n, "question")}: ${why}.`;
 }
 
 /** The label of a run that asks and says nothing: `labelText`, without a count of statements there are none of. */

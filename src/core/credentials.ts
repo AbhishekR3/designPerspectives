@@ -164,17 +164,17 @@ export function keySource(o: { env?: string | null; dir?: string; uid?: number }
     } catch (e) {
       const code = (e as NodeJS.ErrnoException).code;
       if (code === "ENOENT") return null;
-      if (code === "ELOOP") throw new KeyProblem(`dp's key file ${file} is a symbolic link; dp only uses a plain file it made.`);
-      throw new KeyProblem(`dp cannot read its key file ${file}: ${code ?? "error"}.`);
+      if (code === "ELOOP") throw new KeyProblem(`dP's key file ${file} is a symbolic link; dP only uses a plain file it made.`);
+      throw new KeyProblem(`dP cannot read its key file ${file}: ${code ?? "error"}.`);
     }
     try {
       const st = fs.fstatSync(fd);
-      if (!st.isFile()) throw new KeyProblem(`dp's key file ${file} is not a plain file.`);
-      if (st.mode & 0o077) throw new KeyProblem(`dp's key file ${file} can be read by other accounts; dp will not use it. Run \`chmod 600 ${file}\`.`);
-      if (typeof uid === "number" && st.uid !== uid) throw new KeyProblem(`dp's key file ${file} belongs to another account; dp will not use it.`);
-      if (st.size > 1024) throw new KeyProblem(`dp's key file ${file} is damaged.`);
+      if (!st.isFile()) throw new KeyProblem(`dP's key file ${file} is not a plain file.`);
+      if (st.mode & 0o077) throw new KeyProblem(`dP's key file ${file} can be read by other accounts; dP will not use it. Run \`chmod 600 ${file}\`.`);
+      if (typeof uid === "number" && st.uid !== uid) throw new KeyProblem(`dP's key file ${file} belongs to another account; dP will not use it.`);
+      if (st.size > 1024) throw new KeyProblem(`dP's key file ${file} is damaged.`);
       const text = fs.readFileSync(fd, "utf-8").replace(/\r?\n$/, "");
-      if (!validKeyText(text)) throw new KeyProblem(`dp's key file ${file} is damaged.`);
+      if (!validKeyText(text)) throw new KeyProblem(`dP's key file ${file} is damaged.`);
       return { secret: text, from: "file" };
     } finally {
       fs.closeSync(fd);
@@ -188,7 +188,7 @@ export function keySource(o: { env?: string | null; dir?: string; uid?: number }
 
   /** Write `text` as the key file if there is none; false when one is already there. */
   const create = (text: string): boolean => {
-    const problem = (e: unknown) => new KeyProblem(`dp cannot create its key file in ${dir}: ${(e as NodeJS.ErrnoException).code ?? "error"}. Set DP_SECRET_KEY or make that folder writable.`);
+    const problem = (e: unknown) => new KeyProblem(`dP cannot create its key file in ${dir}: ${(e as NodeJS.ErrnoException).code ?? "error"}. Set DP_SECRET_KEY or make that folder writable.`);
     try {
       makeDir();
     } catch (e) {
@@ -214,7 +214,7 @@ export function keySource(o: { env?: string | null; dir?: string; uid?: number }
       if (create(text)) return { secret: text, from: "file" };
       const raced = current(); // another dp made it first: use theirs
       if (raced) return raced;
-      throw new KeyProblem(`dp cannot create its key file in ${dir}. Set DP_SECRET_KEY or make that folder writable.`);
+      throw new KeyProblem(`dP cannot create its key file in ${dir}. Set DP_SECRET_KEY or make that folder writable.`);
     },
     install(material: string): boolean {
       const text = material.replace(/\r?\n$/, "");
@@ -239,7 +239,7 @@ export function fixedKey(secret: string): KeySource {
 // ------------------------------------------------------------------ the store
 
 /** What is said when the store cannot be read, to people who push and need not know where its files are. */
-export const CREDENTIALS_NOT_READ = "dp cannot read its saved credentials. Its log says why.";
+export const CREDENTIALS_NOT_READ = "dP cannot read its saved credentials. Its log says why.";
 
 /** One saved credential as the file holds it. `value` is sealed (a plain string only in a file from an
  *  older dp, sealed on the next write); `last4` is an older dp's hint, dropped on the next write. */
@@ -479,7 +479,7 @@ export class CredentialStore {
   private hostKept(s: StoredCredential): string | undefined {
     const host = tokenHost(s);
     if (host && host !== usualHost(s.provider) && this.lockedWith(s, this.keys.current()))
-      throw new ModelError(`"${s.name}" is locked, so dp cannot tell which host it was for. Give the host with the new value.`);
+      throw new ModelError(`"${s.name}" is locked, so dP cannot tell which host it was for. Give the host with the new value.`);
     return host;
   }
 

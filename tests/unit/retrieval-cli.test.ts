@@ -64,7 +64,7 @@ describe("what it prints", () => {
     const dir = project();
     const only = dp("find", "zebraMarker", "--path", dir);
     expect([only.status, only.stderr]).toEqual([0, ""]);
-    expect(only.stdout).toBe(`Nothing in the model, its records and dp's docs has these words.\nIn files\n${ZEBRA}, line 2 (zebra_marker) — def zebra_marker():\n`);
+    expect(only.stdout).toBe(`Nothing in the model, its records and dP's docs has these words.\nIn files\n${ZEBRA}, line 2 (zebra_marker) — def zebra_marker():\n`);
     const none = dp("find", "qqqzzz", "--path", dir);
     expect([none.status, none.stdout]).toEqual([1, 'Nothing found for "qqqzzz".\n']);
     const j = dp("find", "qqqzzz", "--json", "--path", dir);
@@ -154,7 +154,7 @@ describe("the stored index", () => {
     expect(fs.existsSync(path.join(dir, INDEX_FOLDER))).toBe(false);
   });
 
-  it("a folder that dp cannot write to: the search works, and says nothing of it", () => {
+  it("a folder that dP cannot write to: the search works, and says nothing of it", () => {
     const dir = project();
     fs.chmodSync(dir, 0o555);
     try {

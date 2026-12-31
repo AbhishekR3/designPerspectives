@@ -37,7 +37,7 @@ describe("the addresses of the tabs", () => {
     for (const tab of MODEL_TABS) expect(tabOfPage(modelPage(tab))).toBe(tab);
   });
 
-  it("an address with a tab that dp does not know shows the elements", () => {
+  it("an address with a tab that dP does not know shows the elements", () => {
     for (const page of ["model/", "model/Lines", "model/lines/", "model/elements/x", "model/flow"]) expect(tabOfPage(page), page).toBe("elements");
   });
 });

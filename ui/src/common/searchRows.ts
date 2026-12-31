@@ -50,7 +50,7 @@ export const SEARCH_PAGES: { page: string; label: string; sub: string; keywords:
   {
     page: "findings",
     label: "Findings",
-    sub: "What dp found that needs a look",
+    sub: "What dP found that needs a look",
     keywords: ["findings", "finding", "warnings", "problems", "check", "acknowledge", "bottleneck"],
   },
   {

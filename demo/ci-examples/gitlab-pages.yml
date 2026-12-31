@@ -8,7 +8,7 @@
 # is private. Run `dp export html . --out FOLDER` on your computer first: without `--yes` it writes nothing and lists what the site
 # would hold (owners, contacts, comments, web addresses). Leave parts out with `--without`. The same list is in the job's log.
 #
-# Assumes the model is in architecture/ at the repository root (give dp the path of its folder otherwise).
+# Assumes the model is in architecture/ at the repository root (give dP the path of its folder otherwise).
 architecture-pages:
   image: node:20
   rules:
@@ -17,7 +17,7 @@ architecture-pages:
   script:
     # The package of one release, so every run uses the same version. To update, change the version in the link (twice).
     - npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.14.0/designperspectives-0.14.0.tgz
-    # When a role of your project has a "Cannot see" list, dp exports only for a named role. Use these two lines in place of the
+    # When a role of your project has a "Cannot see" list, dP exports only for a named role. Use these two lines in place of the
     # export below, with a role that may be shown to everybody who can open the site. `dp roles accept` takes the roles as this
     # commit has them, which is why this job runs on the default branch only.
     #   - dp roles accept

@@ -246,7 +246,7 @@ describe("what is not committed yet", () => {
   const git = (cwd: string, ...args: string[]) =>
     execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "protocol.file.allow=always", ...args], { cwd, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] });
 
-  test("is what git status says, file by file, but for line endings and what dp cannot compare", async () => {
+  test("is what git status says, file by file, but for line endings and what dP cannot compare", async () => {
     const dir = demoDir();
     const sub = tmpDir();
     git(sub, "init", "-q", "-b", "main");
@@ -537,7 +537,7 @@ describe("what a file is asked by name tells no more than the file viewer shows 
     const closed: [string, (dir: string) => void][] = [
       ["must not open", (dir) => writeIntake(dir, { mustNotOpen: ["**/deploy.ts"] })],
       ["out of scope", (dir) => writeIntake(dir, { scope: { exclude: [DOT, ORDINARY] } })],
-      ["an intake dp cannot read", (dir) => put(dir, "architecture/import/intake.json", "{ not json")],
+      ["an intake dP cannot read", (dir) => put(dir, "architecture/import/intake.json", "{ not json")],
     ];
     for (const [why, close] of closed) {
       const make = () => {
@@ -691,7 +691,7 @@ describe("what another step imports and uses", () => {
     const closed: [string, (dir: string) => void][] = [
       ["the imported file", (dir) => writeIntake(dir, { mustNotOpen: ["work/lib.ts"] })],
       ["the importing file", (dir) => writeIntake(dir, { mustNotOpen: ["work/use.ts"] })],
-      ["an intake dp cannot read", (dir) => put(dir, "architecture/import/intake.json", ["{ not json"])],
+      ["an intake dP cannot read", (dir) => put(dir, "architecture/import/intake.json", ["{ not json"])],
     ];
     for (const [why, close] of closed) {
       const dir = demoDir();

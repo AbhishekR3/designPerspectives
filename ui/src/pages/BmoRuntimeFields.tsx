@@ -62,7 +62,7 @@ export function ContextWindowField({ windowKey, why, typed, status, reported, ch
     if (ollama && checked) return "limit not set: not typed, and Ollama gave no window for the model.";
     if (ollama) return "not typed. What Ollama reports counts at a run; press Check to see it.";
     if (saved && !known) return "limit not set.";
-    return "not typed. Save to see what dp knows for this.";
+    return "not typed. Save to see what dP knows for this.";
   };
   return (
     <div className="field">
@@ -125,7 +125,7 @@ export function HandoffWindowField({ typed, saved, error, onChange }: HandoffWin
         data-testid="bmo-handoff-window"
       />
       <span className="muted small" id="bmo-handoff-window-help">
-        For a prompt dp writes to a file for your own agent or chat app, on the Import page for example. 1,024 to 10,000,000; leave empty if you do not know it.
+        For a prompt dP writes to a file for your own agent or chat app, on the Import page for example. 1,024 to 10,000,000; leave empty if you do not know it.
       </span>
       <span className="small" id="bmo-handoff-window-now" data-testid="bmo-handoff-window-now">
         Counts now: {typed === undefined ? "limit not set." : `${n(typed)} tokens, ${WINDOW_SOURCE.typed}${typed === saved ? "" : " once saved"}.`}

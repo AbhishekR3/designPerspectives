@@ -210,7 +210,7 @@ describe("what counts as checked", () => {
     expect(notes).toEqual({ cache: 0, db: 1 });
   });
 
-  it("Approve all takes what dp backs and the person saw, and nothing else", () => {
+  it("Approve all takes what dP backs and the person saw, and nothing else", () => {
     const w = withC1();
     const open = w.section("c2").cards;
     const unbacked = open.find((c) => c.id === "c2:folder:loose")!;

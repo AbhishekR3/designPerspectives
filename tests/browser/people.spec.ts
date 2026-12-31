@@ -433,7 +433,7 @@ test.describe("the Roles tab", () => {
     await page.getByTestId("role-new-copy-project").selectOption("onboarding");
     const warned = page.getByTestId("role-new-copy-partial");
     await page.getByTestId("role-new-copy-role").selectOption("partner");
-    await expect(warned).toContainText('dp cannot say whether this role has a "Cannot see" list there, and copies none');
+    await expect(warned).toContainText('dP cannot say whether this role has a "Cannot see" list there, and copies none');
     // Their own list is theirs to know.
     await page.getByTestId("role-new-copy-role").selectOption("guest");
     await expect(warned).toHaveCount(0);

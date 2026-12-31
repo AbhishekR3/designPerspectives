@@ -70,7 +70,7 @@ const NO_SUCH_CHANGE = "The agent changed nothing of that name in these changes.
 /** A run that is kept and can be used. NotFound for one that is not there (any more), a ModelError for one that is damaged. */
 function usableRun(drafts: Drafts, id: string, n: number): DraftRun {
   const run = drafts.copies.read(id, n);
-  if (!run) throw new NotFound(`These changes of the agent are not kept on this computer, or not any more: dp keeps the last ${RUNS_KEPT} runs of a draft, for ${TRASH_DAYS} days (${COPIES_FOLDER}).`);
+  if (!run) throw new NotFound(`These changes of the agent are not kept on this computer, or not any more: dP keeps the last ${RUNS_KEPT} runs of a draft, for ${TRASH_DAYS} days (${COPIES_FOLDER}).`);
   if (!isUsable(run)) throw new ModelError(run.problem);
   return run;
 }

@@ -50,8 +50,8 @@ export function contractsText(index: Index, { contracts, notChecked }: Contracts
   // None that dp could look at is not the same as none: a file that cannot be read has users all the same.
   add(`${count(contracts.length, "contract")}${items.length ? `, ${count(items.length, "use")}: ${byState.join(", ")}` : ""}.`);
   const unknown = contracts.reduce((n, c) => n + c.cannotTell, 0);
-  if (unknown) add(`dp cannot tell: ${count(unknown, "relationship")} may use a contract, counted under each.`);
-  if (items.some((i) => i.text.includes(REFERS_ELSEWHERE))) add("Some of them refer to another file, which dp does not follow: a change there is not seen.");
+  if (unknown) add(`dP cannot tell: ${count(unknown, "relationship")} may use a contract, counted under each.`);
+  if (items.some((i) => i.text.includes(REFERS_ELSEWHERE))) add("Some of them refer to another file, which dP does not follow: a change there is not seen.");
   if (notChecked) add(notChecked);
   return lines.join("\n") + "\n";
 }
@@ -66,12 +66,12 @@ function block(index: Index, c: ContractRow, add: (text: string) => void): void 
   const r = index.relationships.get(c.relationshipId);
   const { kind, file, pointer, direction } = c.ref;
   const what = file === undefined ? contractWords(c.ref) : [contractKindWords(kind), file, pointer, direction && `(${direction})`].filter(Boolean).join(" ");
-  add(`${c.producers.map((p) => p.name).join(", ") || "dp cannot tell who"}: ${what}`);
+  add(`${c.producers.map((p) => p.name).join(", ") || "dP cannot tell who"}: ${what}`);
   add(`  On the relationship ${r ? lineName(index, r) : c.relationshipId}${r?.description ? ` "${r.description}"` : ""}`);
   for (const i of c.items) item(i, add);
   if (isUnused(c)) add("  Nobody is known to use it.");
   for (const p of c.problems) add(`  Problem: ${p.text}${p.acknowledged ? " (acknowledged)" : ""}`);
-  if (c.cannotTell) add(`  dp cannot tell whether ${count(c.cannotTell, "more relationship")} ${c.cannotTell === 1 ? "uses" : "use"} it.`);
+  if (c.cannotTell) add(`  dP cannot tell whether ${count(c.cannotTell, "more relationship")} ${c.cannotTell === 1 ? "uses" : "use"} it.`);
 }
 
 function item(i: ContractItem, add: (text: string) => void): void {
@@ -101,9 +101,9 @@ export function contractFailures(level: ContractFailOn, index: Index, { contract
     (c) => c.ref.file !== undefined && (notChecked !== null || c.items.some((i) => i.state === "not-checked") || c.problems.some((p) => p.state === "not-checked")),
   );
   if (unseen && notChecked) out.push(`Failed: ${notChecked}`);
-  else if (unseen && !found?.isCut) out.push("Failed: dp could not look at a contract file.");
-  if (found?.isCut) out.push("Failed: dp stopped before it had looked at every contract.");
+  else if (unseen && !found?.isCut) out.push("Failed: dP could not look at a contract file.");
+  if (found?.isCut) out.push("Failed: dP stopped before it had looked at every contract.");
   const broken = [...index.relationships.values()].some((r) => contractProblems(r.properties?.[CONTRACT_KEY]).length || markProblems(r.properties?.[CONTRACT_SEEN_KEY]).length);
-  if (broken) out.push("Failed: the model holds a contract, or a mark of one, that dp cannot read. dp check says which.");
+  if (broken) out.push("Failed: the model holds a contract, or a mark of one, that dP cannot read. dp check says which.");
   return out;
 }

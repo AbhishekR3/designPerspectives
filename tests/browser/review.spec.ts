@@ -383,7 +383,7 @@ test.describe("two people on one row", () => {
     await expect(page.getByTestId("dialog")).toHaveCount(0);
   });
 
-  test("the chosen place of a comment stays when what dp found changes while it is written", async ({ page, server }) => {
+  test("the chosen place of a comment stays when what dP found changes while it is written", async ({ page, server }) => {
     const { row } = await answered(page, server, "no-decision");
     await page.getByTestId(`review-comment-${row}`).click();
     const places = page.getByTestId(`review-comment-on-${row}`);
@@ -422,12 +422,12 @@ test.describe("acknowledging", () => {
     await page.reload();
     await openReview(page, `review/${review.review.id}`);
     const dp = page.getByTestId(`review-dp-${row}`);
-    await expect(page.getByTestId(`review-dp-said-${row}`)).toHaveText("dp found something: 1 finding.");
+    await expect(page.getByTestId(`review-dp-said-${row}`)).toHaveText("dP found something: 1 finding.");
     await dp.getByTestId(`finding-ack-${bottleneck.id}`).click();
     await page.getByTestId("finding-reason").fill("The mainframe stays for now.");
     await page.getByTestId("finding-save").click();
     await expect(dp).toHaveAttribute("data-state", "acknowledged");
-    await expect(page.getByTestId(`review-dp-said-${row}`)).toHaveText("What dp found here is acknowledged.");
+    await expect(page.getByTestId(`review-dp-said-${row}`)).toHaveText("What dP found here is acknowledged.");
     await expect(dp.getByTestId(`finding-${bottleneck.id}`)).toContainText("The mainframe stays for now.");
     await expect(dp.getByTestId(`finding-ack-${bottleneck.id}`)).toHaveCount(0);
     const after = ((await api(server, "/findings")) as FindingsResponse).findings.find((f) => f.id === bottleneck.id)!;
@@ -459,7 +459,7 @@ test.describe("acknowledging", () => {
     await page.goBack();
     await expect(page.getByTestId("review-page")).toBeVisible();
     const summary = page.getByTestId(`review-dp-said-${row}`);
-    await expect(summary).toContainText("dp found something");
+    await expect(summary).toContainText("dP found something");
     await expect(dp).not.toContainText("is off in this project");
     if ((await dp.locator("details").getAttribute("open")) === null) await summary.click();
     await expect(dp.locator('[data-testid^="finding-ack-"]').first()).toBeVisible();

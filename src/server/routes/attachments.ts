@@ -79,7 +79,7 @@ const NO_SUCH = "There is no such attachment in this project.";
 /** The refusal of a path no reference in the version shown holds. */
 export const NOT_REFERENCED = "That path is not referenced here.";
 /** The refusal of a change to the added open types where opening is not possible. */
-export const OPEN_TYPES_NOT_HERE = "The types that open are set on the computer that runs dp, from a browser there (one project, not a hub).";
+export const OPEN_TYPES_NOT_HERE = "The types that open are set on the computer that runs dP, from a browser there (one project, not a hub).";
 
 /** The file name of an upload: the `X-DP-Name` header, URL-decoded, as `cleanAttachmentName` takes it. */
 function uploadName(raw: string | undefined): string {

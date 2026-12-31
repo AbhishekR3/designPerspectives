@@ -33,7 +33,7 @@ export interface KeepRun extends Omit<BmoRunKept, "at" | "scan" | "file"> {
   container?: string;
 }
 
-export const NOT_KEPT = "The answer holds a value that this run sent as it is, or something that looks like a secret, so dp does not keep it.";
+export const NOT_KEPT = "The answer holds a value that this run sent as it is, or something that looks like a secret, so dP does not keep it.";
 
 /** `sent`: what the run let through as it is; `{ values: [], complete: true }` for an answer dp sent nothing for. */
 export function keepForCards(env: { project: Project; drafts: Drafts; disk: CodeSource }, run: KeepRun, file: ImportFile, warnings: FieldError[], sent: SentValues): BmoCardsMade {
@@ -50,7 +50,7 @@ export function keepForCards(env: { project: Project; drafts: Drafts; disk: Code
   const [files, code] = [fileGate(gateEnv), searchGate(gateEnv)];
   // What is closed is not known, so nothing of the answer can be trusted to be open.
   if ("problem" in files || "problem" in code)
-    return refused("The import intake or the ignore list has problems, so dp cannot tell which files are closed. Fix them on the Import page, under Advanced.");
+    return refused("The import intake or the ignore list has problems, so dP cannot tell which files are closed. Fix them on the Import page, under Advanced.");
   const { elements, relationships } = buildIndex(project.workspace);
   const now = openNow(gateEnv.view.code, files);
   const closed = namesClosed(gateEnv.view.code, files, now);

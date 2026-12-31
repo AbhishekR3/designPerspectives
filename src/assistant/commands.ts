@@ -183,8 +183,8 @@ const result = (command: BmoCommandResult["command"], query: string, found: bool
 
 const USAGE = [
   "Commands that need no LLM:",
-  "find <words>: search names, descriptions, notes, sticky notes, decisions, comments, roles, reference notes and dp's docs, then the files of the code folder and the attached files",
-  "help <words>: search dp's own docs",
+  "find <words>: search names, descriptions, notes, sticky notes, decisions, comments, roles, reference notes and dP's docs, then the files of the code folder and the attached files",
+  "help <words>: search dP's own docs",
   "show <object>: what dp context prints for it",
   "notes [object or diagram]: its notes, sticky notes and comment threads",
   "decisions about <object>: the decisions that name it",
@@ -362,7 +362,7 @@ function runFind(c: CommandContext, query: string, searchedInstead: boolean): Bm
   const { hits } = findAll(c, query);
   const inFiles = fileLines(c.files);
   const found = hits.length > 0 || !!c.files?.files.length;
-  const none = found ? "Nothing in the model, its records and dp's docs has these words." : `Nothing found for "${query}".`;
+  const none = found ? "Nothing in the model, its records and dP's docs has these words." : `Nothing found for "${query}".`;
   const all = [...(hits.length ? hits.map(hitLine) : lines([none])), ...inFiles];
   return { ...result("find", query, found, all, hits, searchedInstead), ...(c.files ? { files: c.files } : {}) };
 }
@@ -387,7 +387,7 @@ export function runHelp(c: Pick<CommandContext, "corpus">, query: string): BmoCo
     snippet: docSnippet(h.section.file, h.section.text, words),
     score: h.score,
   }));
-  if (!hits.length) return result("help", query, false, lines([`No section of dp's docs matches "${query}".`]));
+  if (!hits.length) return result("help", query, false, lines([`No section of dP's docs matches "${query}".`]));
   return result("help", query, true, hits.map(hitLine), hits);
 }
 
